@@ -3,6 +3,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import fs from "fs";
+import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
 import { createCtx } from "./ctx.js";
@@ -24,7 +25,7 @@ export function readVersion() {
     }
 }
 
-export const DATA_DIR = process.env.DOIT_DATA_DIR || path.join(process.env.HOME, ".local/share/nvim/doit");
+export const DATA_DIR = process.env.DOIT_DATA_DIR || path.join(os.homedir(), ".local/share/nvim/doit");
 export const LISTS_DIR = path.join(DATA_DIR, "lists");
 
 export function readJSON(filepath) {
