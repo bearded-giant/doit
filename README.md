@@ -718,6 +718,19 @@ The same state shows in the nvim statusline (`sync_badge`), the tmux status segm
 
 `doit daemon install` keeps the server and pull interval the installed daemon already has, so a reinstall never changes them unless you pass new values. Turning sync off is one step: `DOIT_SERVER_URL= doit daemon install` (set, but empty). The files stay complete, so the machine keeps working on its own copy.
 
+### Remote MCP
+
+The server also answers MCP at `https://<app>.vercel.app/api/mcp` (streamable HTTP, stateless), so a hosted assistant that takes remote MCP connectors can work your lists without a daemon. It serves the same tools as the local bridge, and every call runs as an op on the server, so your machines pull the result like any other edit.
+
+Auth is an API key sent as `Authorization: Bearer <token>`. Mint one per assistant with the same script you use for machines, so you can revoke it on its own:
+
+```bash
+DATABASE_URL='postgres://...' node packages/server/bin/token.js add assistant
+DATABASE_URL='postgres://...' node packages/server/bin/token.js revoke assistant
+```
+
+The token reaches every list and every tool, deletes included. Changes made through it count as model changes, so they show in the Slack feed alongside Claude's.
+
 ### Slack
 
 The server also hosts a single-owner Slack app. Create it from `packages/server/slack-manifest.yaml` (replace `<app>` with your deployment host), then set `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET`, `SLACK_OWNER_ID` (your Slack user id), `SLACK_FEED_CHANNEL` (a private channel the bot is invited to), and `DOIT_TZ` (an IANA zone for timestamps) on the Vercel project. Every request is checked against the signing secret and refused for anyone but the owner.

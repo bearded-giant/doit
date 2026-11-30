@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@doit/core": "*",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@neondatabase/serverless": "^1.0.0",
     "@vercel/functions": "^3.11.1",
     "pg": "^8.13.0"

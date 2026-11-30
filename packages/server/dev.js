@@ -5,6 +5,7 @@
 
 import http from "http";
 import ops from "./api/ops.js";
+import * as mcp from "./api/mcp.js";
 import changes from "./api/sync/changes.js";
 import importDocs from "./api/sync/import.js";
 import health from "./api/health.js";
@@ -17,6 +18,7 @@ import * as slackInteractions from "./api/slack/interactions.js";
 // a function is a (req, res) handler; a module is a web handler with method exports
 const ROUTES = {
     "/api/ops": ops,
+    "/api/mcp": mcp,
     "/api/sync/changes": changes,
     "/api/sync/import": importDocs,
     "/api/health": health,
@@ -31,7 +33,7 @@ async function webHandler(mod, req, res, raw) {
     const fn = mod[req.method];
     if (!fn) return res.status(405).json({ error: `use ${Object.keys(mod).join(", ")}` });
     const headers = new Headers();
-    for (const [k, v] of Object.entries(req.headers)) if (/^(content-type|authorization|x-slack-)/.test(k)) headers.set(k, String(v));
+    for (const [k, v] of Object.entries(req.headers)) if (/^(content-type|accept|authorization|mcp-|x-slack-)/.test(k)) headers.set(k, String(v));
     const request = new Request(`http://localhost${req.url}`, { method: req.method, headers, body: ["GET", "HEAD"].includes(req.method) ? undefined : raw });
     const response = await fn(request);
     res.statusCode = response.status;

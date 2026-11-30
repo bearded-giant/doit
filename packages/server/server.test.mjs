@@ -4,6 +4,8 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import pg from "pg";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { authenticate, hashToken, mintToken, revokeToken } from "./lib/auth.js";
 import { migrate } from "./lib/db.js";
 import { applyOps, changesSince, importDocs } from "./lib/runner.js";
@@ -195,6 +197,37 @@ await reset();
     assert.equal((await call("GET", "/api/cron/prune", undefined, null)).status, 401);
     const pruned = await call("GET", "/api/cron/prune", undefined, "Bearer s3cret");
     assert.deepEqual(pruned.json, { events: 1, applied_ops: 0 });
+    server.close();
+}
+
+// remote MCP: the same bearer tokens, every tool call an op under the token's machine
+{
+    process.env.DATABASE_URL = URL_;
+    const c = await pool.connect();
+    const token = await mintToken(c, "muse");
+    c.release();
+    const server = createServer();
+    await new Promise(r => server.listen(0, r));
+    const url = new URL(`http://127.0.0.1:${server.address().port}/api/mcp`);
+    const connect = async auth => {
+        const client = new Client({ name: "test", version: "0" });
+        await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers: { authorization: auth } } }));
+        return client;
+    };
+    await assert.rejects(connect("Bearer wrong"), /401|bad or revoked token/);
+    const client = await connect(`Bearer ${token}`);
+    const { tools } = await client.listTools();
+    assert.ok(tools.some(t => t.name === "add_todo"));
+    assert.ok(!tools.some(t => t.name.startsWith("_")), "internal tools stay hidden");
+    const added = await client.callTool({ name: "add_todo", arguments: { list: "work", text: "from muse", type: "chore" } });
+    assert.ok(!added.isError, added.content[0].text);
+    const row = await one("select host, source from applied_ops where tool = 'add_todo' order by applied_at desc limit 1");
+    assert.deepEqual(row, { host: "muse", source: "mcp" });
+    const listed = await client.callTool({ name: "list_todos", arguments: { list: "work" } });
+    assert.match(listed.content[0].text, /from muse/);
+    const failed = await client.callTool({ name: "add_todo", arguments: { list: "nope", text: "x", type: "chore" } });
+    assert.equal(failed.isError, true, "a rejected op comes back as a tool error");
+    await client.close();
     server.close();
 }
 
