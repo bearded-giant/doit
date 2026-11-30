@@ -6,7 +6,7 @@ import http from "node:http";
 import pg from "pg";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { authenticate, hashToken, mintToken, revokeToken } from "./lib/auth.js";
+import { authenticate, hashToken, mintToken, revokeToken, setScope } from "./lib/auth.js";
 import { migrate } from "./lib/db.js";
 import { applyOps, changesSince, importDocs } from "./lib/runner.js";
 import { createServer } from "./dev.js";
@@ -150,7 +150,7 @@ await reset();
     const c = await pool.connect();
     const token = await mintToken(c, "laptop");
     assert.equal((await one("select hash from tokens where machine = 'laptop'")).hash, hashToken(token));
-    assert.equal(await authenticate(c, `Bearer ${token}`), "laptop");
+    assert.deepEqual(await authenticate(c, `Bearer ${token}`), { machine: "laptop", scope: "full" });
     assert.equal(await authenticate(c, "Bearer nope"), null);
     assert.equal(await authenticate(c, undefined), null);
     assert.equal(await revokeToken(c, "laptop"), true);
@@ -228,6 +228,29 @@ await reset();
     const failed = await client.callTool({ name: "add_todo", arguments: { list: "nope", text: "x", type: "chore" } });
     assert.equal(failed.isError, true, "a rejected op comes back as a tool error");
     await client.close();
+
+    // rw: reads and item edits, no deletes or list restructuring, on every route
+    const c2 = await pool.connect();
+    assert.equal(await setScope(c2, "muse", "rw"), true);
+    await assert.rejects(setScope(c2, "muse", "admin"), /check constraint/);
+    const reminted = await mintToken(c2, "muse");
+    c2.release();
+    assert.equal((await one("select scope from tokens where machine = 'muse'")).scope, "rw", "a re-mint keeps the scope");
+    const rw = await connect(`Bearer ${reminted}`);
+    const names = (await rw.listTools()).tools.map(t => t.name);
+    assert.ok(names.includes("add_todo") && names.includes("complete_todo") && names.includes("list_todos"));
+    assert.ok(!names.includes("delete_list") && !names.includes("delete_todo") && !names.includes("merge_list"));
+    const edited = await rw.callTool({ name: "add_todo", arguments: { list: "work", text: "rw edit", type: "chore" } });
+    assert.ok(!edited.isError, edited.content[0].text);
+    await rw.close();
+    const post = (path, body) => fetch(`http://127.0.0.1:${server.address().port}${path}`, {
+        method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${reminted}` }, body: JSON.stringify(body),
+    });
+    const denied = await (await post("/api/ops", { ops: [op(30, "delete_list", { name: "work" })] })).json();
+    assert.equal(denied.results[0].status, "failed");
+    assert.match(denied.results[0].error, /full-access token/);
+    assert.ok(await one("select 1 as ok from lists where name = 'work' and deleted_at is null"), "the list survives");
+    assert.equal((await post("/api/sync/import", { lists: {} })).status, 403);
     server.close();
 }
 

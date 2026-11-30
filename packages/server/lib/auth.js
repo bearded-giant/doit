@@ -2,12 +2,12 @@ import { createHash, randomBytes, randomUUID } from "crypto";
 
 export const hashToken = token => createHash("sha256").update(token).digest("hex");
 
-// the machine name becomes every op's host
+// the machine name becomes every op's host; the scope gates tools in runner.js
 export async function authenticate(client, authorization) {
     const m = /^Bearer\s+(\S+)$/i.exec(authorization || "");
     if (!m) return null;
-    const r = await client.query("select machine from tokens where hash = $1 and revoked_at is null", [hashToken(m[1])]);
-    return r.rowCount ? r.rows[0].machine : null;
+    const r = await client.query("select machine, scope from tokens where hash = $1 and revoked_at is null", [hashToken(m[1])]);
+    return r.rowCount ? r.rows[0] : null;
 }
 
 // printed once; only the hash is stored
@@ -26,7 +26,12 @@ export async function revokeToken(client, machine) {
     return r.rowCount > 0;
 }
 
+export async function setScope(client, machine, scope) {
+    const r = await client.query("update tokens set scope = $2 where machine = $1 and revoked_at is null", [machine, scope]);
+    return r.rowCount > 0;
+}
+
 export async function listTokens(client) {
-    const r = await client.query("select machine, created_at, revoked_at from tokens order by machine");
+    const r = await client.query("select machine, scope, created_at, revoked_at from tokens order by machine");
     return r.rows;
 }

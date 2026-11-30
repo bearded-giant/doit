@@ -5,8 +5,9 @@ import { importDocs } from "../../lib/runner.js";
 export default async function handler(req, res) {
     if (!methodIs(req, res, "POST")) return;
     try {
-        const machine = await requireMachine(req, res);
-        if (!machine) return;
+        const auth = await requireMachine(req, res);
+        if (!auth) return;
+        if (auth.scope !== "full") return res.status(403).json({ error: "import needs a full-access token" });
         const { lists, notes } = body(req);
         if ((lists && typeof lists !== "object") || (notes && typeof notes !== "object")) {
             return res.status(400).json({ error: "lists: {name: doc}, notes: {scope: doc}" });

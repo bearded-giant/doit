@@ -12,14 +12,14 @@ export function methodIs(req, res, method) {
     return false;
 }
 
-// bearer token -> machine name, or a 401 already sent
+// bearer token -> { machine, scope }, or a 401 already sent
 export async function requireMachine(req, res) {
     const pool = await getPool();
     const client = await pool.connect();
     try {
-        const machine = await authenticate(client, req.headers.authorization);
-        if (!machine) res.status(401).json({ error: "bad or revoked token" });
-        return machine;
+        const auth = await authenticate(client, req.headers.authorization);
+        if (!auth) res.status(401).json({ error: "bad or revoked token" });
+        return auth;
     } finally {
         client.release();
     }

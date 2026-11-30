@@ -722,14 +722,15 @@ The same state shows in the nvim statusline (`sync_badge`), the tmux status segm
 
 The server also answers MCP at `https://<app>.vercel.app/api/mcp` (streamable HTTP, stateless), so a hosted assistant that takes remote MCP connectors can work your lists without a daemon. It serves the same tools as the local bridge, and every call runs as an op on the server, so your machines pull the result like any other edit.
 
-Auth is an API key sent as `Authorization: Bearer <token>`. Mint one per assistant with the same script you use for machines, so you can revoke it on its own:
+Auth is an API key sent as `Authorization: Bearer <token>`. Mint one per assistant with the same script you use for machines, so you can revoke it on its own, and drop it to read/write:
 
 ```bash
 DATABASE_URL='postgres://...' node packages/server/bin/token.js add assistant
+DATABASE_URL='postgres://...' node packages/server/bin/token.js scope assistant rw
 DATABASE_URL='postgres://...' node packages/server/bin/token.js revoke assistant
 ```
 
-The token reaches every list and every tool, deletes included. Changes made through it count as model changes, so they show in the Slack feed alongside Claude's.
+A new token is `full`: every list and every tool, deletes included. An `rw` token reads and edits items but can't delete items or notes, clear or dedupe a list, or rename, merge, or delete lists; those tools don't show up in its MCP tool list, `/api/ops` refuses them, and `/api/sync/import` turns it away. Re-minting a token keeps its scope. Changes made through either kind count as model changes, so they show in the Slack feed alongside Claude's.
 
 ### Slack
 

@@ -79,10 +79,10 @@ export function localExecutor({
 }
 
 // Registers the public tools; `execute(name, args)` is a local runner or a forwarder to doitd.
-export function createMcpServer({ execute, version = readVersion() }) {
+export function createMcpServer({ execute, version = readVersion(), skip }) {
     const server = new McpServer({ name: "doit", version }, { instructions: INSTRUCTIONS });
     for (const tool of TOOLS) {
-        if (tool.internal) continue;
+        if (tool.internal || skip?.has(tool.name)) continue;
         server.tool(tool.name, tool.description, tool.schema, args => execute(tool.name, args));
     }
     return server;

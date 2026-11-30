@@ -7,13 +7,18 @@ import { loadPgStore } from "./pgStore.js";
 // every writer serializes here; single user, so one global lock and no deadlocks
 const LOCK = "select pg_advisory_xact_lock(4242)";
 
+// an "rw" token reads and edits items but cannot delete them or restructure lists
+export const RW_DENIED = new Set(["delete_todo", "delete_note", "delete_list", "clear_done", "dedupe_todos", "merge_list", "rename_list"]);
+
 // a remapped rank rewrites the rest of the batch here, the same way doitd rewrites its outbox
-export async function applyOps(pool, ops, { host }) {
+export async function applyOps(pool, ops, { host, scope = "full" }) {
     const results = [];
     let rest = ops;
     while (rest.length) {
         const [op, ...tail] = rest;
-        const r = await applyOne(pool, op, host);
+        const r = scope === "rw" && RW_DENIED.has(op.tool)
+            ? { op_id: op.op_id, status: "failed", error: `${op.tool} needs a full-access token` }
+            : await applyOne(pool, op, host);
         results.push(r);
         rest = r.rank_remap ? remapOps(tail, r.rank_remap) : tail;
     }

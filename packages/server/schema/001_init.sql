@@ -57,6 +57,7 @@ create table if not exists tokens (
   created_at timestamptz not null default now(),
   revoked_at timestamptz
 );
+alter table tokens add column if not exists scope text not null default 'full' check (scope in ('full', 'rw'));
 
 create index if not exists lists_change_seq on lists (change_seq);
 create index if not exists notes_change_seq on notes (change_seq);
