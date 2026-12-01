@@ -143,10 +143,12 @@ export function itemModal(store, { mode = "add", list = "daily", id, todo = {}, 
     const input = (block, element, labelText, optional = false) => ({ type: "input", block_id: block, optional, label: plain(labelText), element: { action_id: "v", ...element } });
     const priority = PRIORITIES.includes(todo.priorities) ? todo.priorities : "none";
     const description = notes ?? stripFooter(todo.description || "").trim();
+    // slack text inputs cap at 3000 chars; longer notes stay read-only so a save cannot cut them
+    const keepNotes = mode === "edit" && description.length > 3000;
     return {
         type: "modal",
         callback_id: "item_modal",
-        private_metadata: JSON.stringify({ mode, list, id }),
+        private_metadata: JSON.stringify({ mode, list, id, ...(keepNotes ? { keep_notes: true } : {}) }),
         title: plain(mode === "edit" ? "Edit item" : "New item"),
         submit: plain(mode === "edit" ? "Save" : "Add"),
         close: plain("Cancel"),
@@ -155,7 +157,9 @@ export function itemModal(store, { mode = "add", list = "daily", id, todo = {}, 
             input("list", { type: "static_select", options: listOptions(store), initial_option: option(list, list) }, "List"),
             input("priority", { type: "static_select", options: PRIORITIES.map(p => option(p, p)), initial_option: option(priority, priority) }, "Priority"),
             input("due", { type: "datepicker", ...(todo.due_date ? { initial_date: todo.due_date } : {}) }, "Due", true),
-            input("notes", { type: "plain_text_input", multiline: true, ...(description ? { initial_value: description.slice(0, 3000) } : {}) }, "Notes", true),
+            keepNotes
+                ? { type: "context", block_id: "notes", elements: [{ type: "mrkdwn", text: `Notes run ${description.length} chars, past Slack's 3000-char input limit. Edit them in nvim or tmux; saving here keeps them.` }] }
+                : input("notes", { type: "plain_text_input", multiline: true, ...(description ? { initial_value: description.slice(0, 3000) } : {}) }, "Notes", true),
         ],
     };
 }

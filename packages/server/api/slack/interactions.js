@@ -120,7 +120,8 @@ async function saveToDoit(payload) {
     const msg = payload.message || {};
     const link = await slackApi("chat.getPermalink", { channel: payload.channel?.id, message_ts: msg.ts });
     const text = (msg.text || "").trim();
-    const notes = [text, link.permalink].filter(Boolean).join("\n\n");
+    // the notes input holds 3000 chars; trim the message, not the permalink after it
+    const notes = [text.slice(0, 2800), link.permalink].filter(Boolean).join("\n\n");
     await withStore(store => slackApi("views.open", {
         trigger_id: payload.trigger_id,
         view: itemModal(store, { mode: "add", list: "daily", todo: { text: text.split("\n")[0].slice(0, 120) }, notes }),
@@ -145,7 +146,7 @@ async function submission(payload) {
         };
         if (!fields.text) return json({ response_action: "errors", errors: { title: "Give it a title." } });
         if (meta.mode === "edit") {
-            r = await applySlackOp(pool, opId, "update_todo", { list: meta.list, id: meta.id, ...fields, description: fields.description ?? "" });
+            r = await applySlackOp(pool, opId, "update_todo", { list: meta.list, id: meta.id, ...fields, description: meta.keep_notes ? undefined : fields.description ?? "" });
             if (r.status !== "failed" && list !== meta.list) {
                 r = await applySlackOp(pool, uuidv5(`view-move:${view.id}:${view.hash || ""}`), "move_todo", { from_list: meta.list, id: meta.id, to_list: list });
                 changed.push(list);

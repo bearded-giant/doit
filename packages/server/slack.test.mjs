@@ -337,6 +337,26 @@ const sections = view => view.blocks.filter(b => b.type === "section").map(b => 
     const bad = await interact({ type: "view_submission", view: { id: "V2", hash: "h2", callback_id: "item_modal", private_metadata: JSON.stringify({ mode: "add", list: "auth" }), state: { values: { title: { v: { value: "  " } } } } } });
     assert.equal(bad.json.response_action, "errors");
 
+    // notes past slack's 3000-char input cap: read-only in the modal, and saving keeps them whole
+    await mcpOp("update_todo", { list: "auth", id: authItem.id, description: "x".repeat(3500) }, "laptop", "user");
+    await quiet();
+    calls.length = 0;
+    await interact({ type: "block_actions", actions: [{ action_id: "home:item", selected_option: { value: JSON.stringify({ a: "edit", list: "auth", id: authItem.id }) }, action_ts: `${++n}.31` }] });
+    assert.ok(await waitFor(() => calls.some(c => c.path === "/views.open")));
+    const longModal = calls.find(c => c.path === "/views.open").body.view;
+    assert.equal(JSON.parse(longModal.private_metadata).keep_notes, true);
+    assert.equal(longModal.blocks[4].type, "context", "no input that would truncate the notes");
+    const kept = await interact({
+        type: "view_submission",
+        view: { id: "V1b", hash: "h1b", callback_id: "item_modal", private_metadata: longModal.private_metadata, state: { values: {
+            title: { v: { value: "renew the cert now" } }, list: { v: { selected_option: { value: "auth" } } }, priority: { v: { selected_option: { value: "critical" } } },
+        } } },
+    });
+    assert.deepEqual(kept.json, { response_action: "clear" });
+    const keptItem = (await one("select doc from lists where name = 'auth'")).doc.todos[0];
+    assert.equal(keptItem.text, "renew the cert now");
+    assert.match(keptItem.description, /^x{3500}\n/);
+
     await quiet();
     calls.length = 0;
     await interact({ type: "block_actions", actions: [{ action_id: "home:item", selected_option: { value: JSON.stringify({ a: "delete", list: "auth", id: authItem.id }) }, action_ts: `${++n}.4` }] });
@@ -363,6 +383,15 @@ const sections = view => view.blocks.filter(b => b.type === "section").map(b => 
     const added = (await one("select doc from lists where name = 'daily'")).doc.todos.find(t => t.text === "rotate the key");
     assert.equal(added.source, "slack");
     assert.match(added.description, /by friday/);
+
+    // a message longer than the notes input keeps its permalink
+    await quiet();
+    calls.length = 0;
+    await interact({ type: "message_action", callback_id: "save_to_doit", channel: { id: "C1" }, message: { ts: "1.6", text: `long\n${"y".repeat(4000)}` } });
+    assert.ok(await waitFor(() => calls.some(c => c.path === "/views.open")));
+    const longNotes = calls.find(c => c.path === "/views.open").body.view.blocks[4].element.initial_value;
+    assert.ok(longNotes.length <= 3000);
+    assert.match(longNotes, /https:\/\/slack\.example\/p1$/);
 }
 
 // Feed: Claude's changes post per host and list, extend within a minute, one line per item naming the change;
