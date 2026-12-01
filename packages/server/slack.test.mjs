@@ -296,6 +296,7 @@ const sections = view => view.blocks.filter(b => b.type === "section").map(b => 
     assert.ok(texts.findIndex(t => /water plants/.test(t)) > texts.findIndex(t => /call the bank/.test(t)) && texts.some(t => /water plants/.test(t)), "priority before none");
     assert.ok(view.blocks.length <= 100);
     for (const b of view.blocks) if (b.accessory?.type === "overflow") assert.ok(b.accessory.options.length <= 5, "slack caps overflow menus at 5 options");
+    assert.deepEqual(view.blocks.find(b => b.accessory?.type === "overflow").accessory.options.map(o => JSON.parse(o.value).a), ["done", "stop", "view", "edit", "delete"]);
     assert.equal(view.blocks[0].elements[0].initial_option.value, "daily");
 
     calls.length = 0;
@@ -356,6 +357,26 @@ const sections = view => view.blocks.filter(b => b.type === "section").map(b => 
     const keptItem = (await one("select doc from lists where name = 'auth'")).doc.todos[0];
     assert.equal(keptItem.text, "renew the cert now");
     assert.match(keptItem.description, /^x{3500}\n/);
+
+    // View: read-only modal with the whole notes, escaped and split under the section cap; its submit pushes Edit
+    const notes = `vault kv patch token=<token> & retry\n${"y".repeat(2990)}\n${"z".repeat(3500)}`;
+    await mcpOp("update_todo", { list: "auth", id: authItem.id, description: notes }, "laptop", "user");
+    await quiet();
+    calls.length = 0;
+    await interact({ type: "block_actions", actions: [{ action_id: "home:item", selected_option: { value: JSON.stringify({ a: "view", list: "auth", id: authItem.id }) }, action_ts: `${++n}.32` }] });
+    assert.ok(await waitFor(() => calls.some(c => c.path === "/views.open")));
+    const shown = calls.find(c => c.path === "/views.open").body.view;
+    assert.equal(shown.callback_id, "view_modal");
+    assert.equal(shown.blocks[0].text.text, "*renew the cert now*");
+    assert.equal(shown.blocks[1].elements[0].text, "auth · in progress · priority critical");
+    const body = shown.blocks.slice(3).map(b => b.text.text);
+    assert.equal(body[0], "vault kv patch token=&lt;token&gt; &amp; retry");
+    assert.ok(body.every(t => t.length <= 3000), "slack caps section text at 3000");
+    assert.equal(body.join("").replace(/\n/g, ""), notes.replace(/\n/g, "").replace("<token> &", "&lt;token&gt; &amp;"));
+    const pushed = await interact({ type: "view_submission", view: { id: "V1c", hash: "h1c", callback_id: "view_modal", private_metadata: shown.private_metadata } });
+    assert.equal(pushed.json.response_action, "push");
+    assert.equal(pushed.json.view.callback_id, "item_modal");
+    assert.deepEqual(JSON.parse(pushed.json.view.private_metadata), { mode: "edit", list: "auth", id: authItem.id, keep_notes: true });
 
     await quiet();
     calls.length = 0;

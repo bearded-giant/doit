@@ -2,7 +2,7 @@ import { waitUntil } from "@vercel/functions";
 import { stripFooter } from "@doit/core/tools.js";
 import { getPool } from "../../lib/db.js";
 import { settle } from "../../lib/feed.js";
-import { deleteModal, itemModal, modalValue, priorityModal, priorityOptions, publishHome, title } from "../../lib/home.js";
+import { deleteModal, itemModal, modalValue, publishHome, title, viewModal } from "../../lib/home.js";
 import { logError } from "../../lib/http.js";
 import { loadPgStore } from "../../lib/pgStore.js";
 import { setSetting } from "../../lib/settings.js";
@@ -108,10 +108,11 @@ async function homeItem(pool, payload, opId, { a, list, id }, changed) {
     }
     await withStore(async store => {
         const todo = findTodo(store, list, id);
-        if (!todo) return publishHome(pool, { list });
-        const view = a === "edit" ? itemModal(store, { mode: "edit", list, id, todo })
+        // edit is the fallback: an older published Home still sends "priority", and Edit holds that field
+        const view = !todo ? null : a === "view" ? viewModal({ list, id, todo })
             : a === "delete" ? deleteModal({ list, id, todo })
-                : priorityModal({ list, id, options: priorityOptions(), initial: todo.priorities || "none" });
+                : itemModal(store, { mode: "edit", list, id, todo });
+        if (!view) return publishHome(pool, { list });
         return slackApi("views.open", { trigger_id: payload.trigger_id, view });
     });
 }
@@ -132,6 +133,15 @@ async function submission(payload) {
     const view = payload.view || {};
     const meta = JSON.parse(view.private_metadata || "{}");
     const pool = await getPool();
+    if (view.callback_id === "view_modal") {
+        const edit = await withStore(store => {
+            const todo = findTodo(store, meta.list, meta.id);
+            return todo && itemModal(store, { mode: "edit", list: meta.list, id: meta.id, todo });
+        });
+        if (edit) return json({ response_action: "push", view: edit });
+        waitUntil(publishHome(pool, { list: meta.list }));
+        return json({ response_action: "clear" });
+    }
     const opId = uuidv5(`view:${view.id}:${view.hash || ""}`);
     let r;
     const changed = [meta.list];
@@ -155,8 +165,6 @@ async function submission(payload) {
             r = await applySlackOp(pool, opId, "add_todo", { list, ...fields });
             changed.push(list);
         }
-    } else if (view.callback_id === "priority_modal") {
-        r = await applySlackOp(pool, opId, "update_todo", { list: meta.list, id: meta.id, priority: modalValue(view, "priority") || "none" });
     } else if (view.callback_id === "delete_modal") {
         r = await applySlackOp(pool, opId, "delete_todo", { list: meta.list, id: meta.id });
     } else {

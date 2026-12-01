@@ -107,7 +107,7 @@ export function homeBlocks(store, listName, offset = 0) {
                 options: [
                     option("Done", JSON.stringify({ a: "done", ...JSON.parse(item) })),
                     option(t.in_progress ? "Stop" : "Start", JSON.stringify({ a: t.in_progress ? "stop" : "start", ...JSON.parse(item) })),
-                    option("Priority…", JSON.stringify({ a: "priority", ...JSON.parse(item) })),
+                    option("View…", JSON.stringify({ a: "view", ...JSON.parse(item) })),
                     option("Edit…", JSON.stringify({ a: "edit", ...JSON.parse(item) })),
                     option("Delete…", JSON.stringify({ a: "delete", ...JSON.parse(item) })),
                 ],
@@ -164,18 +164,39 @@ export function itemModal(store, { mode = "add", list = "daily", id, todo = {}, 
     };
 }
 
-export function priorityModal({ list, id, options, initial }) {
+// section text caps at 3000 chars; split on line breaks so entities and formatting stay whole, except in one overlong line
+function chunks(text, size = 3000) {
+    const out = [];
+    let cur = null;
+    for (const line of text.split("\n")) {
+        for (const part of line.match(new RegExp(`[\\s\\S]{1,${size}}`, "g")) || [""]) {
+            if (cur !== null && cur.length + 1 + part.length > size) {
+                out.push(cur);
+                cur = part;
+            } else cur = cur === null ? part : `${cur}\n${part}`;
+        }
+    }
+    if (cur) out.push(cur);
+    return out;
+}
+
+// read-only; submit pushes the edit modal
+export function viewModal({ list, id, todo }) {
+    const notes = esc(stripFooter(todo.description || "").trim());
+    const facts = [list, todo.twin && `owed · ${todo.twin.list}`, todo.in_progress && "in progress", `priority ${todo.priorities || "none"}`, todo.due_date && `due ${todo.due_date}`];
     return {
         type: "modal",
-        callback_id: "priority_modal",
+        callback_id: "view_modal",
         private_metadata: JSON.stringify({ list, id }),
-        title: plain("Priority"),
-        submit: plain("Apply"),
-        close: plain("Cancel"),
-        blocks: [{
-            type: "input", block_id: "priority", label: plain("Priority"),
-            element: { type: "static_select", action_id: "v", options, ...(initial && options.some(o => o.value === initial) ? { initial_option: option(initial, initial) } : {}) },
-        }],
+        title: plain("Item"),
+        submit: plain("Edit"),
+        close: plain("Close"),
+        blocks: [
+            { type: "section", text: { type: "mrkdwn", text: `*${esc(title(todo))}*` } },
+            { type: "context", elements: [{ type: "mrkdwn", text: esc(facts.filter(Boolean).join(" · ")) }] },
+            { type: "divider" },
+            ...(notes ? chunks(notes).map(c => ({ type: "section", text: { type: "mrkdwn", text: c } })) : [{ type: "context", elements: [{ type: "mrkdwn", text: "No notes." }] }]),
+        ].slice(0, 100),
     };
 }
 
@@ -191,7 +212,6 @@ export function deleteModal({ list, id, todo }) {
     };
 }
 
-export const priorityOptions = () => PRIORITIES.map(p => option(p, p));
 export const modalValue = (view, block) => {
     const v = view.state?.values?.[block]?.v || {};
     return v.value ?? v.selected_option?.value ?? v.selected_date ?? null;
