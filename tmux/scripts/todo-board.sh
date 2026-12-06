@@ -41,14 +41,14 @@ def secs: now - (.at | tonumber? // now);
 # mirrors @claude_glyph / @claude_needs / @claude_age in the tmux claude strip
 def needs: .err != "" or .unacked or .st == "ask";
 def age: (secs / 60 | floor) as $m | if $m >= 60 then "\($m / 60 | floor)h" elif $m >= 1 then "\($m)m" else "" end;
+def pcolor: if .prov == "agy" then "38;5;75" else "38;5;208" end;
 def glyph:
-  [[(if .prov == "agy" then "38;5;75" else "38;5;208" end), "•"]]
-  + (if .dead then [["90", "×"]]
+  (if .dead then [["90", "×"]]
    elif .err != "" then [["31", "!"]]
    elif .unacked or .st == "ask" then [[(if secs > 300 then "1;31" else "31" end), "●"]]
-   elif .st == "busy" then (if secs > 600 then [["33", "?"]] else [["33", "●"]] end)
-   elif .focus then [["32", "●"]]
-   else [["32", "✓"]] end)
+   elif .st == "busy" then (if secs > 600 then [[pcolor, "?"]] else [[pcolor, "◐"]] end)
+   elif .focus then [[pcolor, "●"]]
+   else [[pcolor, "✓"]] end)
   + ((.ctx | tonumber? // 100) as $c | if $c < 36 then [[(if $c < 21 then "31" else "38;5;208" end), "\(.ctx)"]] else [] end);
 def slice($off; $w):
   reduce .[] as $s ({pos: 0, out: []};

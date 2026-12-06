@@ -98,21 +98,21 @@ out=$(board)
 claude=$(claude_rows)
 lists=$(printf '%s\n' "$out" | sed -n '/^LISTS/,$p')
 
-it "busy pane: yellow dot, low context, its list and whole active item on one line"
-assert_contains "$claude" "●25 solo  solo-list  ▸ [bug] 4. fix the redirect"
+it "busy pane: provider-colored half-dot, low context, its list and whole active item on one line"
+assert_contains "$claude" "◐25 solo  solo-list  ▸ [bug] 4. fix the redirect"
 
 it "ask pane past 5m shows its age, ready pane off screen shows a check"
 assert_contains "$claude" "● pair $PAIR_A 7m  pane-a  ▸ pane a item"
 assert_contains "$claude" "✓ pair $PAIR_B  pane-b  no active"
 
 it "api error shows ! and the row gets the attention background"
-assert_contains "$claude" "•! bare  daily  ▸ my own thing"
+assert_contains "$claude" "! bare  daily  ▸ my own thing"
 assert_contains "$(board_raw | grep 'bare')" $'\e[48;5;52;97'
 
-it "provider dot is orange for claude and blue for agy"
-assert_contains "$(board_raw | grep 'solo-list')" $'\e[38;5;208m•'
+it "provider glyph is orange for claude and blue for agy"
+assert_contains "$(board_raw | grep 'solo-list')" $'\e[38;5;208m◐'
 T set -pq -t t:tw @claude_provider agy
-assert_contains "$(board_raw | grep ' tw')" $'\e[38;5;75m•'
+assert_contains "$(board_raw | grep ' tw')" $'\e[38;5;75m✓'
 T set -pu -t t:tw @claude_provider
 
 it "pane list wins over the window link"
@@ -302,7 +302,7 @@ assert_contains "$(last_frame)" "    grp-b"
 
 it "right arrow scrolls sideways instead of cutting"
 drive 60 30 '\e[C' > /dev/null
-assert_contains "$(grep -c '^olo  solo-list  ▸ \[bug\] 4. fix *$' "$SCREEN")" "1"
+assert_contains "$(grep -c '^lo  solo-list  ▸ \[bug\] 4. fix *$' "$SCREEN")" "1"
 
 it "wheel scrolls down, footer shows the window into the board"
 drive 6 200 '\e[<65;5;3M' > /dev/null
@@ -316,7 +316,7 @@ assert_eq "0" "$(last_frame | grep -c '^ 1-5/')"
 
 it "shift+wheel, how a trackpad sends sideways, scrolls sideways"
 drive 60 30 '\e[<69;5;3M' > /dev/null
-assert_contains "$(grep -c '^olo  solo-list  ▸ \[bug\] 4. fix *$' "$SCREEN")" "1"
+assert_contains "$(grep -c '^lo  solo-list  ▸ \[bug\] 4. fix *$' "$SCREEN")" "1"
 
 it "EMPTY opens into a row per list on click"
 drive "\e[<0;3;$(row_of '^EMPTY ')M" > /dev/null
