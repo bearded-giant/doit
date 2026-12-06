@@ -21,7 +21,7 @@ shopt -s nullglob
 INTERVAL="${DOIT_BOARD_INTERVAL:-2}"
 
 S="$DOIT_SEP"
-FMT="#{session_name}$S#{window_name}$S#{pane_id}$S#{@claude_state}$S#{@doit-pane-list}$S#{@doit-window-list}$S#{&&:#{session_attached},#{window_active}}$S#{pane_dead}$S#{session_attached}$S#{@claude_state_at}$S#{@claude_err}$S#{@claude_attention}$S#{@claude_attention_ack}$S#{@claude_ctx}"
+FMT="#{session_name}$S#{window_name}$S#{pane_id}$S#{@claude_state}$S#{@doit-pane-list}$S#{@doit-window-list}$S#{&&:#{session_attached},#{window_active}}$S#{pane_dead}$S#{session_attached}$S#{@claude_state_at}$S#{@claude_err}$S#{@claude_attention}$S#{@claude_attention_ack}$S#{@claude_ctx}$S#{@claude_provider}"
 
 # jq owns layout because it counts characters; bash 3.2 slices multibyte text mid-glyph.
 # A line is {k, segs: [[sgr, text]...], trail}; k ("P:<pane>" / "L:<list>" / "I:<list>:<id>" / "F:<prefix>")
@@ -42,7 +42,8 @@ def secs: now - (.at | tonumber? // now);
 def needs: .err != "" or .unacked or .st == "ask";
 def age: (secs / 60 | floor) as $m | if $m >= 60 then "\($m / 60 | floor)h" elif $m >= 1 then "\($m)m" else "" end;
 def glyph:
-  (if .dead then [["90", "×"]]
+  [[(if .prov == "agy" then "38;5;75" else "38;5;208" end), "•"]]
+  + (if .dead then [["90", "×"]]
    elif .err != "" then [["31", "!"]]
    elif .unacked or .st == "ask" then [[(if secs > 300 then "1;31" else "31" end), "●"]]
    elif .st == "busy" then (if secs > 600 then [["33", "?"]] else [["33", "●"]] end)
@@ -68,7 +69,7 @@ def lcp:
 (reduce inputs as $l ({}; . + {(input_filename | split("/") | last | rtrimstr(".json")): $l})) as $lists
 | ($panes | split("\n") | map(select(length > 0) | split($sep)
     | {s: .[0], w: .[1], p: .[2], st: .[3], plist: .[4], wlist: .[5], focus: (.[6] == "1"), dead: (.[7] == "1"),
-       att: (.[8] == "1"), at: .[9], err: .[10], unacked: (.[11] != "" and .[11] != .[12]), ctx: .[13]}
+       att: (.[8] == "1"), at: .[9], err: .[10], unacked: (.[11] != "" and .[11] != .[12]), ctx: .[13], prov: .[14]}
     | .list = (if .plist != "" then .plist elif .wlist != "" then .wlist else "daily" end))) as $all
 | ($all | map(select(.st != ""))) as $claude
 | ($all | map(select(.wlist != "")) | group_by(.wlist) | map({key: .[0].wlist, value: (map(.s + ":" + .w) | unique)}) | from_entries) as $links
