@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/bearded-giant/doit/actions/workflows/run-tests.yml/badge.svg)](https://github.com/bearded-giant/doit/actions/workflows/run-tests.yml)
 
-doit is a modular todo and notes system that lives where you already work. The same lists show up in a Neovim plugin, a tmux add-on, a `doit` command for any shell, and an MCP server so Claude Code can read and write them too. One small daemon per machine does every write, and if you want more than one machine, a server you deploy to Vercel keeps them in sync and hosts a private Slack app.
+doit is a modular todo and notes system that lives where you already work. The same lists show up in a Neovim plugin, a tmux add-on, a `doit` command for any shell, and an MCP server so Claude Code can read and write them too. One small daemon per machine does every write, and if you want more than one machine, a server you deploy to Vercel keeps them in sync and hosts a private Discord app.
 
 doit began as a way to track tasks and keep simple markdown notes per project. As a Principal Engineer with many disparate things to keep track of, I wanted a simple way to do that without leaving my editor. I've tried many task managers, but they all seemed too complex - I just needed to know what I needed to do, without bells and whistles.
 
@@ -25,7 +25,7 @@ doit began as a way to track tasks and keep simple markdown notes per project. A
 - **MCP Server** - Claude Code and other MCP clients work the same lists you do (see [MCP Server](#mcp-server-claude-code-integration))
 - **Window-Linked Lists** - Each tmux window holds its own active list; `daily` stays one popup away
 - **Hosted Sync** - One daemon per machine writes the lists and syncs them through a small server you deploy; offline edits catch up on reconnect (see [Daemon and Hosted Sync](#daemon-and-hosted-sync))
-- **Slack** - A private Slack app for `/doit` commands and quick captures by DM, served by the same server
+- **Discord** - A private Discord app for `/doit` commands and a feed of Claude's changes, served by the same server
 
 ## Quick Start
 
@@ -573,7 +573,7 @@ description line pointing at the other, so `daily` collects what you owe across
 every project and each project list still shows it. `complete_todo`,
 `revert_todo`, `delete_todo`, `move_todo`, `rename_list`, and `update_todo`'s
 done / priority / due keep both twins in step, and every surface (nvim, tmux,
-Slack, the CLI) goes through those same tools. Twins are deleted together, however
+Discord, the CLI) goes through those same tools. Twins are deleted together, however
 the delete happens: `delete_todo` on either side, `clear_done`, a duplicate
 `dedupe_todos` drops, or deleting a project list. Undo of a single delete brings
 the twin back too. Since `daily` holds every twin, it cannot be deleted or
@@ -730,28 +730,39 @@ DATABASE_URL='postgres://...' node packages/server/bin/token.js scope assistant 
 DATABASE_URL='postgres://...' node packages/server/bin/token.js revoke assistant
 ```
 
-A new token is `full`: every list and every tool, deletes included. An `rw` token reads and edits items but can't delete items or notes, clear or dedupe a list, or rename, merge, or delete lists; those tools don't show up in its MCP tool list, `/api/ops` refuses them, and `/api/sync/import` turns it away. Re-minting a token keeps its scope. Changes made through either kind count as model changes, so they show in the Slack feed alongside Claude's.
+A new token is `full`: every list and every tool, deletes included. An `rw` token reads and edits items but can't delete items or notes, clear or dedupe a list, or rename, merge, or delete lists; those tools don't show up in its MCP tool list, `/api/ops` refuses them, and `/api/sync/import` turns it away. Re-minting a token keeps its scope. Changes made through either kind count as model changes, so they show in the Discord feed alongside Claude's.
 
-### Slack
+### Discord
 
-The server also hosts a single-owner Slack app. Create it from `packages/server/slack-manifest.yaml` (replace `<app>` with your deployment host), then set `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET`, `SLACK_OWNER_ID` (your Slack user id), `SLACK_FEED_CHANNEL` (a private channel the bot is invited to), and `DOIT_TZ` (an IANA zone for timestamps) on the Vercel project. Every request is checked against the signing secret and refused for anyone but the owner.
+The server also hosts a single-owner Discord app. It runs over HTTP only: Discord posts each command and button click to the server, so there's no bot process to keep alive. Set it up once:
 
-`/doit` speaks the CLI's vocabulary and answers only you. A DM to the app takes the same commands without the `/doit`, so the DM works like a terminal:
+1. In the Discord Developer Portal, create a new application and copy its Application ID and Public Key from General Information.
+2. On the Installation tab, turn on Guild Install and User Install and set Install Link to None. On the Bot tab, reset and copy the token, turn Public Bot off, and leave the three privileged intents off.
+3. Add the bot to your server with `https://discord.com/oauth2/authorize?client_id=<APP_ID>&integration_type=0&scope=bot+applications.commands&permissions=3072`, then install the commands to your own account with `https://discord.com/oauth2/authorize?client_id=<APP_ID>&integration_type=1&scope=applications.commands`.
+4. Make a private feed channel, give the bot View Channel and Send Messages there, and copy its id (Developer Mode, then right-click the channel, Copy Channel ID).
+5. On the Vercel project, set `DISCORD_APP_ID`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN`, `DISCORD_OWNER_ID` (your Discord user id), `DISCORD_FEED_CHANNEL`, and `DOIT_TZ` (an IANA zone for timestamps), then deploy.
+6. Under General Information, set the Interactions Endpoint URL to `https://<your-host>/api/discord/interactions`. Discord checks the route before it saves.
+7. Register the commands with `DISCORD_APP_ID=... DISCORD_BOT_TOKEN=... node packages/server/bin/discord-commands.js`.
+
+Every request is checked against the public key, and anyone but the owner gets "This app is private." Until `DISCORD_BOT_TOKEN` is set, the feed and the digest stay quiet.
+
+`/doit` works in your server, in the bot's DM, and anywhere else in Discord once it's installed to your account. Replies are visible to you only. The `item` and `list` options suggest as you type, so you can pick the exact item before you send:
 
 | Command | What it does |
 |---------|--------------|
-| `/doit` | Pending items on the current list |
-| `/doit help` | Every command with an example |
-| `/doit lists <list>`, `/doit use <list>` | Switch the current list and show its items |
-| `/doit ls [list]`, `/doit lists`, `/doit find <text>` | Read lists and search |
-| `/doit new <text> [!\|!!\|!!!] [@list] [due:YYYY-MM-DD]` | Add an item (`add` works too); `!` is important, `!!` urgent, `!!!` critical |
+| `/doit help` | Every command |
+| `/doit use <list>` | Switch the current list and show its items |
+| `/doit ls [list]`, `/doit lists`, `/doit find <query>` | Read lists and search |
+| `/doit add <text> [priority] [list] [due]` | Add an item; `!` (important), `!!` (urgent), `!!!` (critical), `@list`, and `due:YYYY-MM-DD` work inside the text too |
 | `/doit done\|start\|reopen\|rm <item>` | Change status or delete (`rm` asks with a button first) |
-| `/doit mv <item> @list`, `/doit note <item> <text>` | Move, or append a note |
-| `/doit list add\|rename\|rm <name>` | Manage lists |
+| `/doit mv <item> <list>`, `/doit note <item> <text>` | Move, or append a note |
+| `/doit list add\|rename\|rm` | Manage lists |
 
-The current list starts as `daily`. `/doit`, `ls`, `new`, and `#rank` refs use it when you name no list, and every reply starts with it (`daily › Added ...`), so you always know where you are. The app's Home tab shows the same list: switching in either place switches both. If the current list is renamed or deleted, commands fall back to `daily` until you pick another.
+The current list starts as `daily`. `ls`, `add`, and `#rank` refs use it when you name no list, and every reply starts with it (`daily › Added ...`), so you always know where you are. If the current list is renamed or deleted, commands fall back to `daily` until you pick another.
 
-An `<item>` is a `#rank`, an id, or words from its text; several matches come back as buttons. A DM that is not a command adds nothing; the reply points you at `new <text>`. Items made from Slack are yours (no rank prefix), like the ones you type in Neovim.
+An `<item>` you type instead of picking is a `#rank`, an id, or words from its text; several matches come back as buttons, or for `note` as a list to pick from. Items made from Discord are yours (no rank prefix), like the ones you type in Neovim.
+
+Claude's changes land in the feed channel: one message per machine and list per minute, edited as more changes come in, one line per item. Each item Claude says you owe gets its own message with Done, Start, and Notes buttons, and that message follows the item when you finish it anywhere else. On weekday mornings the app DMs you what's pending on `daily`.
 
 ## Obsidian Vault Export
 

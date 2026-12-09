@@ -1,7 +1,7 @@
 {
   "name": "@doit/server",
   "version": "3.0.0",
-  "description": "doit authority on Vercel: ops, sync, Slack",
+  "description": "doit authority on Vercel: ops, sync, Discord",
   "type": "module",
   "private": true,
   "engines": {

@@ -11,9 +11,7 @@ import importDocs from "./api/sync/import.js";
 import health from "./api/health.js";
 import prune from "./api/cron/prune.js";
 import digest from "./api/cron/digest.js";
-import * as slackCommands from "./api/slack/commands.js";
-import * as slackEvents from "./api/slack/events.js";
-import * as slackInteractions from "./api/slack/interactions.js";
+import * as discordInteractions from "./api/discord/interactions.js";
 
 // a function is a (req, res) handler; a module is a web handler with method exports
 const ROUTES = {
@@ -24,16 +22,14 @@ const ROUTES = {
     "/api/health": health,
     "/api/cron/prune": prune,
     "/api/cron/digest": digest,
-    "/api/slack/commands": slackCommands,
-    "/api/slack/events": slackEvents,
-    "/api/slack/interactions": slackInteractions,
+    "/api/discord/interactions": discordInteractions,
 };
 
 async function webHandler(mod, req, res, raw) {
     const fn = mod[req.method];
     if (!fn) return res.status(405).json({ error: `use ${Object.keys(mod).join(", ")}` });
     const headers = new Headers();
-    for (const [k, v] of Object.entries(req.headers)) if (/^(content-type|accept|authorization|mcp-|x-slack-)/.test(k)) headers.set(k, String(v));
+    for (const [k, v] of Object.entries(req.headers)) if (/^(content-type|accept|authorization|mcp-|x-signature-)/.test(k)) headers.set(k, String(v));
     const request = new Request(`http://localhost${req.url}`, { method: req.method, headers, body: ["GET", "HEAD"].includes(req.method) ? undefined : raw });
     const response = await fn(request);
     res.statusCode = response.status;
