@@ -130,6 +130,23 @@ await reset();
     assert.ok(after.cursor > changes.cursor);
 }
 
+// a deleted list frees its name: create and rename onto it apply as a new live row, the tombstone stays
+{
+    const tomb = (await one("select id from lists where deleted_at is not null")).id;
+    const [c] = await applyOps(pool, [op(60, "create_list", { name: "proj2", source: "user" })], { host: "laptop" });
+    assert.equal(c.status, "applied", c.error);
+    const live = await one("select id from lists where name = 'proj2' and deleted_at is null");
+    assert.ok(live && live.id !== tomb, "a new row holds the name");
+    assert.ok((await one("select deleted_at from lists where id = $1", [tomb])).deleted_at, "the tombstone stays deleted");
+    const [d] = await applyOps(pool, [op(61, "delete_list", { name: "proj2" })], { host: "laptop" });
+    assert.equal(d.status, "applied", d.error);
+    const [s] = await applyOps(pool, [op(62, "create_list", { name: "scratch", source: "user" })], { host: "laptop" });
+    assert.equal(s.status, "applied", s.error);
+    const [r] = await applyOps(pool, [op(63, "rename_list", { old_name: "scratch", new_name: "proj2" })], { host: "laptop" });
+    assert.equal(r.status, "applied", r.error);
+    assert.equal((await one("select count(*) as n from lists where name = 'proj2' and deleted_at is null")).n, "1");
+}
+
 // import seeds an empty server only
 {
     const r = await importDocs(pool, { lists: { x: { todos: [] } } });

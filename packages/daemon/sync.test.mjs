@@ -165,6 +165,21 @@ seed(laptop, "proj", [{ id: "p1", text: "first", done: false, in_progress: false
     assert.equal(JSON.stringify(devbox.list("proj")), JSON.stringify(proj), "both replicas equal the server");
 }
 
+// List deleted and created again elsewhere under the same name: the replica follows
+{
+    await devbox.op("create_list", { name: "again" });
+    await push(devbox.cfg);
+    await pull(laptop.cfg);
+    assert.ok(laptop.list("again"));
+    await devbox.op("delete_list", { name: "again" });
+    await devbox.op("create_list", { name: "again" });
+    await devbox.op("add_todo", { list: "again", text: "second life", type: "chore" });
+    const pushed = await push(devbox.cfg);
+    assert.equal(pushed.failed, 0, JSON.stringify(devbox.conflicts()));
+    await pull(laptop.cfg);
+    assert.ok(find(laptop.list("again"), /second life/));
+}
+
 // List renamed elsewhere: the file follows, the offline add fails as a conflict
 {
     await devbox.op("create_list", { name: "a" });

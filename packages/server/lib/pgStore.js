@@ -30,12 +30,15 @@ export async function loadPgStore(client) {
                 last = Number(r.rows[0].s);
                 return last;
             };
+            // names stay unique across tombstones; "/" never appears in a live name
+            const freeName = name => client.query("update lists set name = name || '/' || id where name = $1 and deleted_at is not null", [name]);
             for (const [from, to] of renames) {
                 const row = rows.get(from);
                 if (!row) continue;
                 rows.delete(from);
                 rows.set(to, row);
                 before.set(to, before.get(from) || new Map());
+                await freeName(to);
                 await client.query("update lists set name = $1, version = version + 1, change_seq = $2 where id = $3", [to, await seq(), row.id]);
             }
             for (const name of archives) {
@@ -62,6 +65,7 @@ export async function loadPgStore(client) {
                 if (row) {
                     await client.query("update lists set doc = $1, version = version + 1, change_seq = $2 where id = $3", [doc, await seq(), row.id]);
                 } else {
+                    await freeName(key);
                     const r = await client.query(
                         "insert into lists (id, name, doc, version, change_seq) values (gen_random_uuid(), $1, $2, 1, $3) returning id",
                         [key, doc, await seq()],
