@@ -13,7 +13,7 @@ import {
     readVersion, renderDue, stripFooter, structureAware,
 } from "@doit/core/server.js";
 import { isSequenced } from "@doit/core/sequence.js";
-import { parseTodoText } from "@doit/core/todo-text.js";
+import { fuzzyScore, parseTodoText } from "@doit/core/todo-text.js";
 import { applyViewEffect, localView } from "@doit/core/view.js";
 import { lockHolder, paths, readLines, readState, stateDir } from "@doit/daemon/local.js";
 import { installService, serviceStatus, startService, stopService, tailLogs } from "@doit/daemon/service.js";
@@ -31,7 +31,7 @@ Usage: doit [command] [options]
 Browse
   doit                          pick a list, then browse and edit its items
   doit open [list]              browse one list
-  doit find <text>              search items on every list
+  doit find <text>              fuzzy search every list
 
 Lists
   doit lists [filter]           print lists (--mine, --claude)
@@ -666,10 +666,13 @@ async function browse(o, start) {
 
 async function find(query, o) {
     query ||= await ask(input, { message: "Search", required: true }, "search text");
-    const hits = listNames().flatMap(list =>
-        (loadList(list).data.todos || [])
-            .filter(t => (o.all || !t.done) && matchesWords(`${t.text} ${stripFooter(t.description)}`, query))
-            .map(todo => ({ list, todo })));
+    const hits = listNames()
+        .flatMap(list =>
+            (loadList(list).data.todos || [])
+                .filter(t => o.all || !t.done)
+                .map(todo => ({ list, todo, score: fuzzyScore(query, { title: todo.text, notes: stripFooter(todo.description), list }) })))
+        .filter(h => h.score)
+        .sort((a, b) => b.score - a.score);
     if (!hits.length) return console.log(`> No ${o.all ? "" : "open "}items match "${query}".`);
     const width = Math.max(...hits.map(h => h.list.length));
     const rows = hits.map(h => ({ ...h, label: `${dim(h.list.padEnd(width))}  ${todoRow({ todo: h.todo, depth: 0 })}` }));

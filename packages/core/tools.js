@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { composeTodoText, nextRank, normalizeTodoText, parseTags, parseTodoText, relabelTwin, renumberText } from "./todo-text.js";
+import { composeTodoText, fuzzyScore, nextRank, normalizeTodoText, parseTags, parseTodoText, relabelTwin, renumberText } from "./todo-text.js";
 import { isSequenced, setSequence } from "./sequence.js";
 import { applyViewEffect } from "./view.js";
 
@@ -585,27 +585,27 @@ export const TOOLS = [
     },
     {
         name: "search_todos",
-        description: "Search across all do-it todo lists (in ~/.local/share/nvim/doit/lists/) for items matching a text pattern. Use this instead of grepping files.",
+        description: "Fuzzy search across every do-it todo list (in ~/.local/share/nvim/doit/lists/), best matches first. Each query word must appear, in any order, in the item text, its notes, or its list name, or as an abbreviation of the item text ('drycln' finds 'dry cleaning'). Use this instead of grepping files.",
         schema: {
-            query: z.string().describe("Search text (case-insensitive substring match)"),
+            query: z.string().describe("Search words, case-insensitive, any order; a list name narrows to that list"),
             include_done: z.boolean().optional().describe("Include completed items (default: false)"),
+            limit: z.number().int().positive().optional().describe("Most results to return (default: 50)"),
         },
-        async handler(ctx, { query, include_done = false }) {
-            const pattern = query.toLowerCase();
-            const results = [];
-
+        async handler(ctx, { query, include_done = false, limit = 50 }) {
+            const hits = [];
             for (const listName of ctx.store.listNames()) {
-                const data = ctx.store.getList(listName);
-                for (const t of data.todos || []) {
+                for (const t of ctx.store.getList(listName).todos || []) {
                     if (!include_done && t.done) continue;
-                    const haystack = `${t.text} ${t.description || ""}`.toLowerCase();
-                    if (haystack.includes(pattern)) results.push(`${formatTodoLine(t)}  [list:${listName}]`);
+                    const score = fuzzyScore(query, { title: t.text, notes: stripFooter(t.description), list: listName });
+                    if (score) hits.push({ score, t, listName });
                 }
             }
+            if (!hits.length) return text(`No matches for "${query}"`);
 
-            return text(results.length
-                ? `Found ${results.length} match(es):\n\n${results.join("\n")}`
-                : `No matches for "${query}"`);
+            hits.sort((a, b) => b.score - a.score || Boolean(a.t.done) - Boolean(b.t.done));
+            const lines = hits.slice(0, limit).map(h => `${formatTodoLine(h.t)}  [list:${h.listName}]`);
+            const more = hits.length > lines.length ? `\n\n(${hits.length - lines.length} more; narrow the query or raise limit)` : "";
+            return text(`Found ${hits.length} match(es):\n\n${lines.join("\n")}${more}`);
         },
     },
     {

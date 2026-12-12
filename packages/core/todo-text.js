@@ -134,3 +134,56 @@ export function composeTodoText(text, { type, deps, rank, inherit, claude } = {}
         .filter(Boolean)
         .join(" ");
 }
+
+const ALNUM = /[a-z0-9]/;
+
+function atWordStart(hay, word) {
+    for (let i = hay.indexOf(word); i !== -1; i = hay.indexOf(word, i + 1)) {
+        if (i === 0 || !ALNUM.test(hay[i - 1])) return true;
+    }
+    return false;
+}
+
+// smallest window of hay holding word's letters in order, or -1; a start that can't finish means no later one can
+function abbrevSpan(hay, word) {
+    let best = -1;
+    for (let start = hay.indexOf(word[0]); start !== -1; start = hay.indexOf(word[0], start + 1)) {
+        let i = start + 1;
+        let j = 1;
+        for (; i < hay.length && j < word.length; i++) if (hay[i] === word[j]) j++;
+        if (j < word.length) break;
+        if (best === -1 || i - start < best) best = i - start;
+    }
+    return best;
+}
+
+// Search rank across lists; 0 means no match. Every query word must hit, in any order: best as a word prefix in the
+// title, then anywhere in the title, then in the list name, then in the notes, and last as an in-order abbreviation of
+// the title ("drycln" finds "dry cleaning"; 3+ letters, spread over at most twice its length). A list-name hit alone
+// never matches, so one word naming a list doesn't return every item on it. doit-web's lib/model.ts carries a copy.
+export function fuzzyScore(query, { title = "", notes = "", list = "" } = {}) {
+    const q = String(query || "").toLowerCase().trim();
+    const words = q.split(/\s+/).filter(Boolean);
+    if (!words.length) return 0;
+    const t = String(title).toLowerCase();
+    const n = String(notes).toLowerCase();
+    const l = String(list).toLowerCase();
+    let score = 0;
+    let onItem = false;
+    for (const w of words) {
+        let hit = 0;
+        if (atWordStart(t, w)) hit = 5;
+        else if (t.includes(w)) hit = 4;
+        else if (l.includes(w)) hit = 3;
+        else if (n.includes(w)) hit = 2;
+        else if (w.length >= 3) {
+            const span = abbrevSpan(t, w);
+            if (span > 0 && span <= 2 * w.length) hit = 1;
+        }
+        if (!hit) return 0;
+        if (hit !== 3) onItem = true;
+        score += hit;
+    }
+    if (!onItem) return 0;
+    return words.length > 1 && t.includes(q) ? score + 3 : score;
+}

@@ -544,7 +544,7 @@ Todo items:
 |------|-------------|
 | `list_todos` | List items from a list, filtered by status, priority, #tag, due date, `worktree` and/or `feature` |
 | `get_todo` | Fetch one item by id from whichever list holds it, no list name needed, with the list notes linked to it |
-| `search_todos` | Search every list for items matching a text pattern |
+| `search_todos` | Fuzzy search every list, best matches first: each word must appear in the item text, its notes, or its list name, or as an abbreviation of the text |
 | `list_tags` | List the inline #tags on a list, with usage counts |
 | `add_todo` | Create a todo, composing the text from `type`, `deps`, and an auto-assigned rank. Takes `due`, `parent` (nest under another item), `sequence`, `worktree` and `feature` (which checkout and feature the item belongs to), and `owe` (also write a linked twin into `daily`) |
 | `update_todo` | Edit text, description, status, priority, due date, order, `sequence`, `parent`, `worktree`, or `feature`. Needs an id |
@@ -649,7 +649,7 @@ ln -s "$PWD/packages/cli/cli.js" ~/.local/bin/doit    # or anywhere else on your
 |---------|--------------|
 | `doit` | Pick a list, then browse and edit its items |
 | `doit open [list]` | Browse one list |
-| `doit find <text>` | Search item text and notes on every list, then open a match |
+| `doit find <text>` | Fuzzy search every list (same matching as `search_todos`), best matches first, then open one |
 | `doit lists [filter]` | Print every list with open counts and what's in progress. `--mine` or `--claude` narrows it |
 | `doit list add <name>` | Create a list |
 | `doit list rename <old> <new>` | Rename a list |

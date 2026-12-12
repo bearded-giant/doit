@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { parseTodoText, nextRank, composeTodoText, normalizeTodoText, relabelTwin, renumberText } from "./todo-text.js";
+import { parseTodoText, nextRank, composeTodoText, normalizeTodoText, relabelTwin, renumberText, fuzzyScore } from "./todo-text.js";
 
 // parse
 assert.deepEqual(parseTodoText("[gate] 30. pre-store check"), {
@@ -133,3 +133,21 @@ assert.deepEqual(
 );
 
 console.log("todo-text: all checks passed");
+
+// fuzzyScore: every word must hit; title beats list name beats notes beats abbreviation
+{
+    const item = { title: "pick up dry cleaning", notes: "ticket in wallet", list: "errands" };
+    assert.ok(fuzzyScore("cleaning dry", item) > 0, "words in any order");
+    assert.ok(fuzzyScore("DRY", item) > 0, "case-insensitive");
+    assert.equal(fuzzyScore("dry milk", item), 0, "every word must hit");
+    assert.equal(fuzzyScore("", item), 0);
+    assert.ok(fuzzyScore("dry", item) > fuzzyScore("ry", item), "word prefix beats mid-word");
+    assert.ok(fuzzyScore("ry", item) > fuzzyScore("wallet", item), "title beats notes");
+    assert.ok(fuzzyScore("errands dry", item) > 0, "a list-name word narrows");
+    assert.equal(fuzzyScore("errands", item), 0, "a list-name hit alone matches nothing");
+    assert.ok(fuzzyScore("drycln", item) > 0, "in-order abbreviation of the title");
+    assert.equal(fuzzyScore("pg", item), 0, "abbreviations need 3+ letters");
+    assert.equal(fuzzyScore("pcg", item), 0, "abbreviation spread too wide");
+    assert.ok(fuzzyScore("dry cleaning", item) > fuzzyScore("cleaning dry", item), "exact phrase bonus");
+    assert.equal(fuzzyScore("ticket", { title: "x", notes: "\n\n\n----------\nlast modified: ticket" }) > 0, true, "caller strips the footer; scorer reads what it gets");
+}
