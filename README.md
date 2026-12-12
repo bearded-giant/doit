@@ -25,7 +25,7 @@ doit began as a way to track tasks and keep simple markdown notes per project. A
 - **MCP Server** - Claude Code and other MCP clients work the same lists you do (see [MCP Server](#mcp-server-claude-code-integration))
 - **Window-Linked Lists** - Each tmux window holds its own active list; `daily` stays one popup away
 - **Hosted Sync** - One daemon per machine writes the lists and syncs them through a small server you deploy; offline edits catch up on reconnect (see [Daemon and Hosted Sync](#daemon-and-hosted-sync))
-- **Discord** - A private Discord app for `/doit` commands and a feed of Claude's changes, served by the same server
+- **Discord** - A private Discord app with a live board of your current list, `/doit` commands, Save to doit on any message, and a feed of Claude's changes, served by the same server
 
 ## Quick Start
 
@@ -739,12 +739,12 @@ The server also hosts a single-owner Discord app. It runs over HTTP only: Discor
 1. In the Discord Developer Portal, create a new application and copy its Application ID and Public Key from General Information.
 2. On the Installation tab, turn on Guild Install and User Install and set Install Link to None. On the Bot tab, reset and copy the token, turn Public Bot off, and leave the three privileged intents off.
 3. Add the bot to your server with `https://discord.com/oauth2/authorize?client_id=<APP_ID>&integration_type=0&scope=bot+applications.commands&permissions=3072`, then install the commands to your own account with `https://discord.com/oauth2/authorize?client_id=<APP_ID>&integration_type=1&scope=applications.commands`.
-4. Make a private feed channel, give the bot View Channel and Send Messages there, and copy its id (Developer Mode, then right-click the channel, Copy Channel ID).
-5. On the Vercel project, set `DISCORD_APP_ID`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN`, `DISCORD_OWNER_ID` (your Discord user id), `DISCORD_FEED_CHANNEL`, and `DOIT_TZ` (an IANA zone for timestamps), then deploy.
+4. Make two channels, one for the board and one for the feed, give the bot View Channel and Send Messages in both, and copy their ids (Developer Mode, then right-click the channel, Copy Channel ID). Keep them private if anyone else is in the server; the buttons only answer you either way, but the channels show your items.
+5. On the Vercel project, set `DISCORD_APP_ID`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN`, `DISCORD_OWNER_ID` (your Discord user id), `DISCORD_BOARD_CHANNEL`, `DISCORD_FEED_CHANNEL`, and `DOIT_TZ` (an IANA zone for timestamps), then deploy.
 6. Under General Information, set the Interactions Endpoint URL to `https://<your-host>/api/discord/interactions`. Discord checks the route before it saves.
-7. Register the commands with `DISCORD_APP_ID=... DISCORD_BOT_TOKEN=... node packages/server/bin/discord-commands.js`.
+7. Register `/doit` and Save to doit with `DISCORD_APP_ID=... DISCORD_BOT_TOKEN=... node packages/server/bin/discord-commands.js`.
 
-Every request is checked against the public key, and anyone but the owner gets "This app is private." Until `DISCORD_BOT_TOKEN` is set, the feed and the digest stay quiet.
+Every request is checked against the public key, and anyone but the owner gets "This app is private." Until `DISCORD_BOT_TOKEN` is set, the board, the feed, and the digest stay quiet.
 
 `/doit` works in your server, in the bot's DM, and anywhere else in Discord once it's installed to your account. Replies are visible to you only. The `item` and `list` options suggest as you type, so you can pick the exact item before you send:
 
@@ -761,6 +761,10 @@ Every request is checked against the public key, and anyone but the owner gets "
 The current list starts as `daily`. `ls`, `add`, and `#rank` refs use it when you name no list, and every reply starts with it (`daily › Added ...`), so you always know where you are. If the current list is renamed or deleted, commands fall back to `daily` until you pick another.
 
 An `<item>` you type instead of picking is a `#rank`, an id, or words from its text; several matches come back as buttons, or for `note` as a list to pick from. Items made from Discord are yours (no rank prefix), like the ones you type in Neovim.
+
+The board channel holds one message that mirrors the current list in the same order Neovim uses, 25 items a page. It's edited in place whenever that list changes, from any machine or surface, and posted again if you delete it. Pick another list from its menu to switch (commands follow), pick an item to see all of it privately with Done, Start or Stop, Edit, and Delete buttons (Delete asks first), or hit Add item for a form with title, list, priority, due date, and notes. Changing the list in Edit moves the item. Notes longer than the form's 4,000 characters stay as they are when you save.
+
+Save to doit sits in the Apps menu of any message, in your server or anywhere else you've installed the app. It opens the same form with the message's first line as the title and its text plus a link back to it as notes, aimed at `daily`.
 
 Claude's changes land in the feed channel: one message per machine and list per minute, edited as more changes come in, one line per item. Each item Claude says you owe gets its own message with Done, Start, and Notes buttons, and that message follows the item when you finish it anywhere else. On weekday mornings the app DMs you what's pending on `daily`.
 

@@ -112,6 +112,8 @@ export const update = data => ({ type: 7, data: { allowed_mentions: NO_PINGS, co
 
 // the rest of a long private answer, after the interaction's first reply
 export async function followUps(interaction, parts) {
+    // shortcut: a follow-up that beats the first answer to Discord is refused; 1 s covers a normal round trip, retry on 404 if smoke shows misses
+    await new Promise(r => setTimeout(r, 1000));
     for (const content of parts) {
         await discordApi("POST", `/webhooks/${interaction.application_id}/${interaction.token}`, { content, flags: EPHEMERAL });
     }
@@ -140,7 +142,7 @@ export const rows = buttons => {
 const TOO_LONG = "That list name is too long for a button; run it from nvim, tmux, or the doit CLI.";
 const withButtons = (content, buttons) => (buttons.some(b => !b) ? { content: TOO_LONG } : { content, components: rows(buttons) });
 
-async function withClient(pool, fn) {
+export async function withClient(pool, fn) {
     const client = await pool.connect();
     try {
         return await fn(client);
@@ -189,7 +191,7 @@ const PRIORITIES = { important: "important", urgent: "urgent", critical: "critic
 const listExists = async (client, name) => (await client.query("select 1 from lists where name = $1 and deleted_at is null", [name])).rowCount > 0;
 
 // the board's list is the current list; one renamed or deleted since falls back to daily
-const currentName = async client => {
+export const currentName = async client => {
     const name = await getSetting(client, "home_list", "daily");
     return (await listExists(client, name)) ? name : "daily";
 };

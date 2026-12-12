@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-// registers /doit: DISCORD_APP_ID and DISCORD_BOT_TOKEN in the environment
+// registers /doit and Save to doit: DISCORD_APP_ID and DISCORD_BOT_TOKEN in the environment
 
 import { discordApi, env } from "../lib/discord.js";
 
@@ -46,6 +46,7 @@ export const commands = [
             sub("help", "Every command"),
         ],
     },
+    { type: 3, name: "Save to doit", ...EVERYWHERE },
 ];
 
 if (process.argv[1] && new URL(`file://${process.argv[1]}`).href === import.meta.url) {

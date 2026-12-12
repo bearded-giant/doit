@@ -1,6 +1,6 @@
 import { OWED_LIST, PRIORITY_LABELS } from "@doit/core/tools.js";
 import { button, clip, discordApi, env, esc, rows } from "./discord.js";
-import { title } from "./home.js";
+import { publishBoard, title } from "./board.js";
 import { logError } from "./http.js";
 import { getSetting, setSetting } from "./settings.js";
 
@@ -62,8 +62,9 @@ async function upsertMessage(client, key, body, render, existing) {
 // extend one message per host and list per minute, one line per item naming the change, owed twins
 // get their own message with buttons, and any source's change to an item that has a message edits that message.
 export async function runFeed(pool) {
-    if (!env().feed || !env().token) return { posted: 0 };
+    if (!env().token) return { posted: 0, lists: [] };
     const client = await pool.connect();
+    const touched = new Set();
     try {
         await client.query("begin");
         await client.query(LOCK);
@@ -77,6 +78,8 @@ export async function runFeed(pool) {
         const top = Number((await client.query("select coalesce(max(id), 0) as id from events")).rows[0].id);
         let posted = 0;
         for (const ev of rows) {
+            touched.add(ev.list);
+            if (!env().feed) continue;
             const p = ev.payload || {};
             const itemKey = `item:${ev.todo_id}`;
             const item = (await client.query("select channel, ts, body from feed_messages where key = $1", [itemKey])).rows[0];
@@ -100,7 +103,7 @@ export async function runFeed(pool) {
         }
         if (top > cursor) await setSetting(client, "feed_cursor", top);
         await client.query("commit");
-        return { posted, events: rows.length };
+        return { posted, events: rows.length, lists: [...touched] };
     } catch (err) {
         await client.query("rollback").catch(() => {});
         throw err;
@@ -109,10 +112,11 @@ export async function runFeed(pool) {
     }
 }
 
-// after any applied op
-export async function settle(pool) {
+// after any applied op: the feed, then the board when its list changed
+export async function settle(pool, lists = []) {
     try {
-        await runFeed(pool);
+        const r = await runFeed(pool);
+        await publishBoard(pool, { changed: [...lists.filter(Boolean), ...r.lists] });
     } catch (err) {
         logError("feed", err);
     }

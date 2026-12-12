@@ -1,7 +1,7 @@
 import { OWED_LIST } from "@doit/core/tools.js";
 import { getPool } from "../../lib/db.js";
 import { clip, discordApi, env, esc } from "../../lib/discord.js";
-import { homeOrder, title } from "../../lib/home.js";
+import { homeOrder, title } from "../../lib/board.js";
 import { logError } from "../../lib/http.js";
 import { loadPgStore } from "../../lib/pgStore.js";
 

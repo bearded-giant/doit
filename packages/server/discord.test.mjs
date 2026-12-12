@@ -6,6 +6,7 @@ import http from "node:http";
 import pg from "pg";
 import { commands } from "./bin/discord-commands.js";
 import { button, clip, commandOf, esc, parseMarkers, uuidv5, verifyDiscord } from "./lib/discord.js";
+import { modalValues } from "./lib/board.js";
 import { changeOf } from "./lib/pgStore.js";
 
 const pair = () => {
@@ -92,6 +93,17 @@ const sign = (body, key = app.key, ts = String(Math.floor(Date.now() / 1000))) =
     walk(doit.options);
     assert.deepEqual(doit.options.map(o => o.name), ["ls", "lists", "use", "find", "add", "done", "start", "reopen", "rm", "mv", "note", "list", "help"]);
     for (const c of commands) assert.deepEqual([c.integration_types, c.contexts], [[0, 1], [0, 1, 2]]);
+    assert.deepEqual(commands.map(c => [c.type, c.name]), [[1, "doit"], [3, "Save to doit"]], "a message command, no description");
+}
+
+// form values by custom_id, from labels (selects give values[0]) or legacy action rows; text displays carry none
+{
+    assert.deepEqual(modalValues([
+        { type: 18, component: { type: 4, custom_id: "title", value: "x" } },
+        { type: 18, component: { type: 3, custom_id: "list", values: ["auth"] } },
+        { type: 10, id: 5 },
+        { type: 1, components: [{ type: 4, custom_id: "notes", value: "" }] },
+    ]), { title: "x", list: "auth", notes: "" });
 }
 
 const URL_ = process.env.TEST_DATABASE_URL || "postgres://postgres:doit@127.0.0.1:54329/doit";
@@ -188,7 +200,7 @@ const one = async (sql, params) => (await pool.query(sql, params)).rows[0];
 const doc = async name => (await one("select doc from lists where name = $1 and deleted_at is null", [name])).doc;
 const find = async (list, re) => (await doc(list)).todos.find(t => re.test(t.text));
 const ops = async () => Number((await one("select count(*) as n from applied_ops")).n);
-const buttonsOf = r => (r.json.data.components || []).flatMap(row => row.components);
+const buttonsOf = r => (r.json.data.components || []).flatMap(row => row.components || []);
 
 // PING answers PONG; a bad signature is a 401 before anything else
 {
@@ -446,6 +458,7 @@ const edits = () => calls.filter(c => c.method === "PATCH");
     assert.match(shown.json.data.content, /approve the app\*\*\nfrom: auth #\d+[\s\S]*\nwhy: needs admin/);
     assert.ok(shown.json.data.content.length <= 2000);
     assert.ok(await waitFor(() => calls.some(c => c.path === `/webhooks/APP/tok${n}`)));
+    await quiet();
     const rest = calls.filter(c => c.path === `/webhooks/APP/tok${n}`).map(c => c.body);
     assert.ok(rest.every(b => b.flags === 64 && b.content.length <= 2000));
     assert.ok([shown.json.data.content, ...rest.map(b => b.content)].join("").replace(/\n/g, "").endsWith(notes.replace(/\n/g, "")), "every char of the notes");
@@ -468,6 +481,201 @@ const edits = () => calls.filter(c => c.method === "PATCH");
     assert.notEqual((await one("select ts from feed_messages where key = $1", [`item:${id}`])).ts, "gone1");
     assert.equal((await doc("daily")).todos.find(t => t.id === id).done, true);
     assert.equal((await find("auth", /approve the app/)).done, true, "the project twin followed");
+}
+
+// Board: one message in the board channel mirrors the current list; a write from any surface edits it,
+// a write to another list leaves it alone, and a message deleted in Discord is posted again
+process.env.DISCORD_BOARD_CHANNEL = "BOARD";
+const boardPosts = () => calls.filter(c => c.method === "POST" && c.path === "/channels/BOARD/messages");
+const boardEdits = () => calls.filter(c => c.method === "PATCH" && c.path.startsWith("/channels/BOARD/"));
+const boardText = m => m.components[0].content;
+const selectOf = (m, id) => m.components.flatMap(c => c.components || []).find(c => c.custom_id === id);
+const pick = (customId, value, o) => send(interaction(3, { custom_id: customId, component_type: 3, values: [value] }, o));
+const filled = (modal, set = {}) => modal.data.components.filter(c => c.type === 18).map(({ component: c }) => ({
+    type: 18,
+    component: c.type === 3
+        ? { type: 3, custom_id: c.custom_id, values: [set[c.custom_id] ?? c.options.find(x => x.default)?.value] }
+        : { type: 4, custom_id: c.custom_id, value: set[c.custom_id] ?? c.value ?? "" },
+}));
+const submitForm = (modal, set) => send(interaction(5, { custom_id: modal.data.custom_id, components: filled(modal, set) }));
+const field = (modal, id) => modal.data.components.find(c => c.component?.custom_id === id)?.component;
+const boardId = async () => (await one("select value from settings where key = 'board_message'"))?.value;
+{
+    await quiet();
+    calls.length = 0;
+    await apply([op("add_todo", { list: "daily", text: "board seed" }, "user")]);
+    assert.ok(await waitFor(() => boardPosts().length === 1), "no board yet: the first write posts one");
+    const first = boardPosts()[0].body;
+    assert.equal(first.flags, 1 << 15);
+    assert.deepEqual(first.allowed_mentions, { parse: [] });
+    assert.match(boardText(first), /^## daily\n\d+ pending, \d+ done\n1\\\. /);
+    assert.match(boardText(first), /\*\*critical\*\* renew passport · due 2026-12-24/);
+    assert.ok(boardText(first).indexOf("renew passport") < boardText(first).indexOf("board seed"), "critical before plain");
+    assert.deepEqual(selectOf(first, "board:list").options[0], { label: "daily", value: "daily", default: true });
+    assert.ok(selectOf(first, "board:item").options.some(o => /^\d+\. board seed$/.test(o.label)));
+    await quiet();
+    const stored = await boardId();
+    assert.equal(stored.channel, "BOARD");
+
+    // nvim completes an item: the board drops it without a refresh
+    await quiet();
+    calls.length = 0;
+    const seed = await find("daily", /board seed/);
+    await apply([op("complete_todo", { list: "daily", id: seed.id }, "user")]);
+    assert.ok(await waitFor(() => boardEdits().length === 1));
+    assert.equal(boardEdits()[0].path, `/channels/BOARD/messages/${stored.id}`);
+    assert.doesNotMatch(boardText(boardEdits()[0].body), /board seed/);
+    assert.equal(boardPosts().length, 0);
+
+    await quiet();
+    calls.length = 0;
+    await apply([op("add_todo", { list: "auth", text: "elsewhere" }, "user")]);
+    await quiet();
+    assert.equal(boardEdits().length + boardPosts().length, 0, "a write to another list leaves the board alone");
+
+    // Board message deleted: the next write posts a new one, and later writes edit that one
+    await pool.query("update settings set value = $1 where key = 'board_message'", [JSON.stringify({ channel: "BOARD", id: "gone2" })]);
+    calls.length = 0;
+    await apply([op("add_todo", { list: "daily", text: "after delete" }, "user")]);
+    assert.ok(await waitFor(() => boardPosts().length === 1));
+    assert.ok(boardEdits().some(c => c.path.endsWith("/gone2")));
+    await quiet();
+    const again = await boardId();
+    assert.notEqual(again.id, "gone2");
+    calls.length = 0;
+    await apply([op("add_todo", { list: "daily", text: "later write" }, "user")]);
+    assert.ok(await waitFor(() => boardEdits().length === 1));
+    assert.equal(boardEdits()[0].path, `/channels/BOARD/messages/${again.id}`);
+    assert.equal(boardPosts().length, 0);
+}
+
+// Commands follow the board: /doit use moves the board, and a board pick moves the commands; 25 a page
+{
+    await quiet();
+    calls.length = 0;
+    await doit("use", { list: "auth" });
+    assert.ok(await waitFor(() => boardEdits().some(c => /^## auth\n/.test(boardText(c.body)))), "/doit use shows on the board");
+    await say("list add", { name: "big" });
+    await apply(Array.from({ length: 30 }, (_, i) => op("add_todo", { list: "big", text: `bulk ${i + 1}` }, "user")));
+    const switched = await pick("board:list", "big");
+    assert.equal(switched.json.type, 7);
+    assert.equal(switched.json.data.flags, 1 << 15);
+    assert.match(boardText(switched.json.data), /^## big\n30 pending, 0 done\n1\\\. bulk 1\n/);
+    assert.equal(selectOf(switched.json.data, "board:item").options.length, 25);
+    const more = buttonsOf(switched).find(b => b.custom_id?.startsWith("board:more:"));
+    assert.deepEqual([more.label, more.custom_id], ["Show more (5)", "board:more:25"]);
+    assert.equal((await one("select value from settings where key = 'home_list'")).value, "big");
+    assert.match(await say("ls"), /^\*\*big\*\* ›/, "commands follow the board's list");
+    const page2 = await click("board:more:25");
+    assert.match(boardText(page2.json.data), /\n26\\\. bulk 26\n/);
+    assert.ok(buttonsOf(page2).some(b => b.custom_id === "board:more:0"));
+    assert.equal(selectOf(page2.json.data, "board:item").options.length, 5);
+    assert.match(boardText((await click("board:refresh")).json.data), /^## big\n30 pending/);
+    assert.match(boardText((await pick("board:list", "nosuch")).json.data), /^## big\n/, "an unknown pick changes nothing");
+    assert.equal((await pick("board:list", "big", { user: "MEMBER" })).json.data.content, "This app is private.");
+}
+
+// Item card: the whole item privately, notes in follow-ups, Start/Stop, Done, Delete asks first and applies once
+{
+    const notes = `step one\n${"n".repeat(2500)}\nlast line`;
+    await apply([op("add_todo", { list: "big", text: "card item", description: notes }, "user")]);
+    const id = (await find("big", /card item/)).id;
+    await quiet();
+    calls.length = 0;
+    const card = await pick("board:item", id);
+    assert.equal(card.json.type, 4);
+    assert.equal(card.json.data.flags, 64);
+    assert.match(card.json.data.content, /^\*\*card item\*\*\nbig · priority none\n\nstep one$/);
+    assert.deepEqual(buttonsOf(card).map(b => b.custom_id), [`item:done:${id}`, `item:start:${id}`, `item:edit:${id}`, `item:delete:${id}`]);
+    assert.ok(await waitFor(() => calls.some(c => c.path === `/webhooks/APP/tok${n}`)), "the rest of the notes follow");
+    await quiet();
+    const rest = calls.filter(c => c.path === `/webhooks/APP/tok${n}`).map(c => c.body.content);
+    assert.match(rest.at(-1), /last line$/);
+    assert.ok(boardEdits().length >= 1, "the board is edited to clear the pick");
+
+    const started = await click(`item:start:${id}`);
+    assert.equal(started.json.type, 7);
+    assert.match(started.json.data.content, /big · in progress/);
+    assert.equal(buttonsOf(started)[1].custom_id, `item:stop:${id}`);
+    assert.equal((await click(`item:stop:${id}`)).json.data.components[0].components[1].label, "Start");
+    const done = await click(`item:done:${id}`);
+    assert.match(done.json.data.content, /big · done/);
+    assert.deepEqual(buttonsOf(done).map(b => b.label), ["Edit", "Delete"]);
+    assert.equal((await find("big", /card item/)).done, true);
+
+    const ask = await click(`item:delete:${id}`);
+    assert.match(ask.json.data.content, /^Delete \*\*card item\*\* \(big\)\?$/);
+    assert.ok(await find("big", /card item/), "nothing deleted yet");
+    const before = await ops();
+    const del = interaction(3, { custom_id: `item:delete!:${id}`, component_type: 2 });
+    assert.match((await send(del)).json.data.content, /Deleted/);
+    await send(del);
+    assert.equal(await ops(), before + 1, "the same click delivered twice applies once");
+    assert.equal(await find("big", /card item/), undefined);
+    assert.match((await click(`item:done:${id}`)).json.data.content, /gone/);
+}
+
+// Add and edit forms: five fields, edit moves on a list change, a bad due date saves nothing,
+// notes past the input are shown as text and kept on save
+{
+    const add = (await click("board:add")).json;
+    assert.equal(add.type, 9);
+    assert.equal(add.data.custom_id, "item:add");
+    assert.deepEqual(add.data.components.map(c => c.label), ["Title", "List", "Priority", "Due", "Notes"]);
+    assert.equal(field(add, "list").options.find(o => o.default).value, "big", "the board's list");
+    const added = await submitForm(add, { title: "from the form", list: "auth", priority: "urgent", due: "2026-12-31", notes: "form notes" });
+    assert.equal(added.json.data.flags, 64);
+    assert.match(added.json.data.content, /Added/);
+    const t = await find("auth", /from the form/);
+    assert.deepEqual([t.priorities, t.due_date, t.description.includes("form notes"), t.source], ["urgent", "2026-12-31", true, "discord"]);
+
+    const edit = (await click(`item:edit:${t.id}`)).json;
+    assert.equal(edit.data.custom_id, `item:edit:${t.id}`);
+    assert.equal(edit.data.title, "Edit item");
+    assert.equal(field(edit, "title").value, "from the form");
+    assert.equal(field(edit, "priority").options.find(o => o.default).value, "urgent");
+    assert.equal(field(edit, "due").value, "2026-12-31");
+    const before = await ops();
+    assert.match((await submitForm(edit, { due: "12/31" })).json.data.content, /YYYY-MM-DD/);
+    assert.equal(await ops(), before, "a bad due date saves nothing");
+    assert.match((await submitForm(edit, { title: "edited title", list: "daily", priority: "none", due: "" })).json.data.content, /Moved/);
+    const moved = await find("daily", /edited title/);
+    assert.equal(moved.id, t.id);
+    assert.deepEqual([moved.priorities, moved.due_date], [undefined, undefined]);
+    assert.equal(await find("auth", /edited title/), undefined);
+
+    await apply([op("add_todo", { list: "daily", text: "long notes", description: "x".repeat(5000) }, "user")]);
+    const long = await find("daily", /long notes/);
+    const keep = (await click(`item:edit:${long.id}`)).json;
+    assert.equal(keep.data.custom_id, `item:edit:${long.id}:k`);
+    assert.equal(keep.data.components[4].type, 10);
+    assert.match(keep.data.components[4].content, /5000 chars/);
+    await submitForm(keep, { title: "long notes kept" });
+    const kept = await find("daily", /long notes kept/);
+    assert.ok(kept.description.includes("x".repeat(5000)), "save keeps notes the form could not hold");
+    assert.equal((await submitForm(add, { title: "  " })).json.data.content, "Give it a title.");
+}
+
+// Save a message as an item: the form opens prefilled with the message and its link; DMs link through @me
+{
+    const save = (extra, content = "ship the fix\nsecond line") => send({
+        ...interaction(2, { type: 3, name: "Save to doit", target_id: "M9", resolved: { messages: { M9: { id: "M9", channel_id: "C7", content } } } }),
+        channel_id: "C7",
+        ...extra,
+    });
+    const form = (await save({ guild_id: "G1" })).json;
+    assert.equal(form.type, 9);
+    assert.equal(field(form, "title").value, "ship the fix");
+    assert.equal(field(form, "list").options.find(o => o.default).value, "daily");
+    assert.match(field(form, "notes").value, /^ship the fix\nsecond line\n\nhttps:\/\/discord\.com\/channels\/G1\/C7\/M9$/);
+    await submitForm(form);
+    assert.match((await find("daily", /ship the fix/)).description, /https:\/\/discord\.com\/channels\/G1\/C7\/M9/);
+    const dm = (await save({}, "x".repeat(5000))).json;
+    const dmNotes = field(dm, "notes").value;
+    assert.ok(dmNotes.endsWith("\n\nhttps://discord.com/channels/@me/C7/M9") && dmNotes.length <= 4000, "the message is cut, the link is not");
+    assert.ok([form, dm].every(m => m.data.custom_id.length <= 100));
+    assert.ok(customIds.every(id => id.length <= 100));
+    await doit("use", { list: "daily" });
 }
 
 // Digest DMs the owner's pending daily items, in board order
