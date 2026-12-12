@@ -5,7 +5,7 @@ import { generateKeyPairSync, sign as edSign } from "node:crypto";
 import http from "node:http";
 import pg from "pg";
 import { commands } from "./bin/discord-commands.js";
-import { button, clip, commandOf, esc, parseMarkers, uuidv5, verifyDiscord } from "./lib/discord.js";
+import { button, clip, commandOf, commandOfLine, esc, parseMarkers, uuidv5, verifyDiscord } from "./lib/discord.js";
 import { modalValues } from "./lib/board.js";
 import { changeOf } from "./lib/pgStore.js";
 
@@ -91,9 +91,27 @@ const sign = (body, key = app.key, ts = String(Math.floor(Date.now() / 1000))) =
     const [doit] = commands;
     assert.equal(doit.name, "doit");
     walk(doit.options);
+    walk(commands.find(c => c.name === "do").options);
     assert.deepEqual(doit.options.map(o => o.name), ["ls", "lists", "use", "find", "add", "done", "start", "reopen", "rm", "mv", "note", "list", "help"]);
     for (const c of commands) assert.deepEqual([c.integration_types, c.contexts], [[0, 1], [0, 1, 2]]);
-    assert.deepEqual(commands.map(c => [c.type, c.name]), [[1, "doit"], [3, "Save to doit"]], "a message command, no description");
+    assert.deepEqual(commands.map(c => [c.type, c.name]), [[1, "doit"], [1, "do"], [3, "Save to doit"]], "a message command, no description");
+}
+
+// /do <line>: CLI words onto the /doit options; a line with no verb is an add; missing parts get help
+{
+    assert.deepEqual(commandOfLine("renew cert !! @auth"), { verb: "add", text: "renew cert !! @auth" });
+    assert.deepEqual(commandOfLine("add buy milk"), { verb: "add", text: "buy milk" });
+    assert.deepEqual(commandOfLine(""), { verb: "ls", list: undefined });
+    assert.deepEqual(commandOfLine("ls auth"), { verb: "ls", list: "auth" });
+    assert.deepEqual(commandOfLine("done renew cert @auth"), { verb: "done", item: "renew cert", from: "auth" });
+    assert.deepEqual(commandOfLine("rm #3"), { verb: "rm", item: "#3", from: undefined });
+    assert.deepEqual(commandOfLine("mv renew @proj"), { verb: "mv", item: "renew", list: "proj" });
+    assert.deepEqual(commandOfLine("note #3 called them back"), { verb: "note", item: "#3", text: "called them back" });
+    assert.deepEqual(commandOfLine("list rename a b"), { verb: "list rename", old: "a", new: "b" });
+    assert.deepEqual(commandOfLine("find renew cert"), { verb: "find", query: "renew cert" });
+    for (const bad of ["use", "find", "add", "done", "mv renew", "mv @proj", "note #3", "list", "list add", "list rename a"]) {
+        assert.deepEqual(commandOfLine(bad), { verb: "help" }, bad);
+    }
 }
 
 // form values by custom_id, from labels (selects give values[0]) or legacy action rows; text displays carry none
@@ -175,7 +193,7 @@ const send = async (payload, headers) => {
     const res = await fetch(`${base}/api/discord/interactions`, { method: "POST", headers: headers ?? sign(body), body });
     const text = await res.text();
     const json = res.headers.get("content-type")?.includes("json") ? JSON.parse(text) : null;
-    for (const row of json?.data?.components || []) for (const b of row.components || []) customIds.push(b.custom_id);
+    for (const row of json?.data?.components || []) for (const b of [...(row.components || []), row.accessory || {}]) if (b.custom_id) customIds.push(b.custom_id);
     return { status: res.status, json };
 };
 let n = 0;
@@ -355,6 +373,20 @@ const buttonsOf = r => (r.json.data.components || []).flatMap(row => row.compone
     assert.equal(await one("select 1 as x from lists where name = 'proj2' and deleted_at is null"), undefined);
 }
 
+// /do: one line, the same verbs; a line with no verb adds to the current list; @list narrows a done
+{
+    const line = async (text, o) => (await send(interaction(2, { name: "do", type: 1, options: [{ type: 3, name: "line", value: text }] }, o))).json.data.content;
+    assert.match(await line("pick up dry cleaning !"), /^\*\*daily\*\* › Added/);
+    assert.equal((await find("daily", /pick up dry cleaning/)).priorities, "important");
+    assert.match(await line("add bread @auth due:2026-12-30"), /^\*\*daily\*\* › Added/);
+    assert.equal((await find("auth", /^bread$/)).due_date, "2026-12-30");
+    assert.match(await line("done bread @auth"), /Completed/);
+    assert.equal((await find("auth", /^bread$/)).done, true);
+    assert.match(await line("mv dry cleaning"), /\*\*doit commands\*\*/, "missing parts answer with help");
+    assert.match(await line("ls auth"), /^\*\*daily\*\* ›\n```/);
+    assert.equal(await line("anything", { user: "MEMBER" }), "This app is private.");
+}
+
 // a list name too long for a custom_id gets a text answer and no button; every emitted custom_id fits
 {
     const long = `l${"o".repeat(88)}ng`;
@@ -488,7 +520,8 @@ const edits = () => calls.filter(c => c.method === "PATCH");
 process.env.DISCORD_BOARD_CHANNEL = "BOARD";
 const boardPosts = () => calls.filter(c => c.method === "POST" && c.path === "/channels/BOARD/messages");
 const boardEdits = () => calls.filter(c => c.method === "PATCH" && c.path.startsWith("/channels/BOARD/"));
-const boardText = m => m.components[0].content;
+const boardText = m => (function texts(list) { return list.flatMap(c => (c.type === 10 ? [c.content] : texts(c.components || []))); })(m.components).join("\n");
+const componentCount = m => (function count(list) { return list.reduce((n, c) => n + 1 + count(c.components || []) + (c.accessory ? 1 : 0), 0); })(m.components);
 const selectOf = (m, id) => m.components.flatMap(c => c.components || []).find(c => c.custom_id === id);
 const pick = (customId, value, o) => send(interaction(3, { custom_id: customId, component_type: 3, values: [value] }, o));
 const filled = (modal, set = {}) => modal.data.components.filter(c => c.type === 18).map(({ component: c }) => ({
@@ -568,9 +601,26 @@ const boardId = async () => (await one("select value from settings where key = '
     assert.match(await say("ls"), /^\*\*big\*\* ›/, "commands follow the board's list");
     const page2 = await click("board:more:25");
     assert.match(boardText(page2.json.data), /\n26\\\. bulk 26\n/);
-    assert.ok(buttonsOf(page2).some(b => b.custom_id === "board:more:0"));
+    assert.equal(buttonsOf(page2).find(b => b.custom_id === "board:refresh").label, "Back to top");
+    assert.ok(componentCount(switched.json.data) <= 40 && componentCount(page2.json.data) <= 40, "Discord's 40-component cap");
+    assert.equal(switched.json.data.components.filter(c => c.type === 9).length, 10, "Done buttons on the first 10 rows");
+    assert.equal(page2.json.data.components.filter(c => c.type === 9).length, 5);
+
+    // Done on a board row: one click completes it, the board re-renders without it, a repeat applies once
+    const row = switched.json.data.components.find(c => c.type === 9);
+    assert.match(row.components[0].content, /^1\\\. bulk 1$/);
+    assert.match(row.accessory.custom_id, /^board:done:\d+_\d+$/);
+    const before = await ops();
+    const tick = interaction(3, { custom_id: row.accessory.custom_id, component_type: 2 });
+    const ticked = await send(tick);
+    assert.equal(ticked.json.type, 7);
+    assert.match(boardText(ticked.json.data), /^## big\n29 pending, 1 done\n1\\\. bulk 2$/m);
+    assert.equal((await find("big", /^bulk 1$/)).done, true);
+    await send(tick);
+    assert.equal(await ops(), before + 1, "the same click delivered twice applies once");
+    assert.equal((await click(row.accessory.custom_id, { user: "MEMBER" })).json.data.content, "This app is private.");
     assert.equal(selectOf(page2.json.data, "board:item").options.length, 5);
-    assert.match(boardText((await click("board:refresh")).json.data), /^## big\n30 pending/);
+    assert.match(boardText((await click("board:refresh")).json.data), /^## big\n29 pending/);
     assert.match(boardText((await pick("board:list", "nosuch")).json.data), /^## big\n/, "an unknown pick changes nothing");
     assert.equal((await pick("board:list", "big", { user: "MEMBER" })).json.data.content, "This app is private.");
 }

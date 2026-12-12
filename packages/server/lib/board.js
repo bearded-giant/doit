@@ -83,6 +83,8 @@ export function chunks(text, size) {
 
 export const V2 = 1 << 15;
 const PAGE = 25;
+// 40 components per message: header, 10 rows of section + text + button, the other rows as one text, two selects, one button row
+const DONE_ROWS = 10;
 const TEXT_MAX = 4000;
 const NOTES_MAX = 4000;
 const LOCK = "select pg_advisory_xact_lock(4244)";
@@ -112,21 +114,25 @@ export function boardMessage(store, listName, offset = 0) {
     const todos = store.getList(listName)?.todos || [];
     const pending = homeOrder(todos.filter(t => !t.done));
     const start = offset > 0 && offset < pending.length ? offset : 0;
-    const page = pending.slice(start, start + PAGE);
-    const lines = page.length ? page.map(({ todo, depth }, i) => line(todo, start + i + 1, depth)) : ["Nothing pending."];
+    const page = pending.slice(start, start + PAGE).map(({ todo, depth }, i) => ({ todo, text: line(todo, start + i + 1, depth) }));
+    const head = [`## ${esc(listName)}`, `${pending.length} pending, ${todos.length - pending.length} done`, ...(page.length ? [] : ["Nothing pending."])].join("\n");
+    const quick = page.slice(0, DONE_ROWS);
+    const rest = page.slice(DONE_ROWS).map(r => r.text).join("\n");
+    const room = TEXT_MAX - head.length - quick.reduce((n, r) => n + r.text.length, 0);
     const lists = listOptions(store, listName);
     const nav = [
         button("Add item", "board:add", 1),
         start + PAGE < pending.length && button(`Show more (${pending.length - start - PAGE})`, `board:more:${start + PAGE}`),
-        start > 0 && button("First page", "board:more:0"),
-        button("Refresh", "board:refresh"),
+        button(start > 0 ? "Back to top" : "Refresh", "board:refresh"),
     ].filter(Boolean);
     return {
         flags: V2,
         components: [
-            { type: 10, content: clip([`## ${esc(listName)}`, `${pending.length} pending, ${todos.length - pending.length} done`, ...lines].join("\n"), TEXT_MAX) },
+            { type: 10, content: head },
+            ...quick.map(r => ({ type: 9, components: [{ type: 10, content: r.text }], accessory: button("Done", `board:done:${r.todo.id}`, 3) })),
+            ...(rest && room > 50 ? [{ type: 10, content: clip(rest, room) }] : []),
             ...(lists.length ? [{ type: 1, components: [{ type: 3, custom_id: "board:list", placeholder: "Switch list", options: lists }] }] : []),
-            ...(page.length ? [{ type: 1, components: [{ type: 3, custom_id: "board:item", placeholder: "Open an item", options: page.map(({ todo }, i) => option(`${start + i + 1}. ${title(todo)}`, todo.id)) }] }] : []),
+            ...(page.length ? [{ type: 1, components: [{ type: 3, custom_id: "board:item", placeholder: "Open an item", options: page.map((r, i) => option(`${start + i + 1}. ${title(r.todo)}`, r.todo.id)) }] }] : []),
             ...rows(nav),
         ],
     };

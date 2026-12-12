@@ -1,7 +1,7 @@
 import { waitUntil } from "@vercel/functions";
 import { OWED_LIST, stripFooter } from "@doit/core/tools.js";
 import { getPool } from "../../lib/db.js";
-import { PRIVATE, applyOp, autocomplete, button, commandOf, currentName, env, esc, findTodo, followUps, json, reply, rows, runCommand, update, uuidv5, verifyDiscord, withClient } from "../../lib/discord.js";
+import { PRIVATE, applyOp, autocomplete, button, commandOf, commandOfLine, currentName, env, esc, findTodo, followUps, json, reply, rows, runCommand, update, uuidv5, verifyDiscord, withClient } from "../../lib/discord.js";
 import { settle } from "../../lib/feed.js";
 import { boardMessage, chunks, itemCard, itemModal, modalValues, publishBoard, title } from "../../lib/board.js";
 import { logError } from "../../lib/http.js";
@@ -29,8 +29,8 @@ export async function POST(request) {
     try {
         const pool = await getPool();
         const opId = uuidv5(`interaction:${body.id}`);
-        if (body.type === 2 && body.data?.name === "doit") {
-            const cmd = commandOf(body.data);
+        if (body.type === 2 && (body.data?.name === "doit" || body.data?.name === "do")) {
+            const cmd = body.data.name === "do" ? commandOfLine(body.data.options?.[0]?.value) : commandOf(body.data);
             const out = await runCommand(pool, cmd, { opId, tz: env().tz });
             waitUntil(settle(pool, cmd.verb === "use" ? [cmd.list] : []));
             return json(reply(out));
@@ -75,12 +75,12 @@ async function component(pool, body, opId) {
         waitUntil(settle(pool));
         return json({ type: 6 });
     }
-    if (kind === "board") return board(pool, body, action, id);
+    if (kind === "board") return board(pool, body, opId, action, id);
     if (kind === "item" && (action === "edit" || action === "delete" || ITEM_TOOLS[action])) return item(pool, opId, action, id);
     return json(reply("That button is out of date."));
 }
 
-async function board(pool, body, action, arg) {
+async function board(pool, body, opId, action, arg) {
     if (action === "add") return json(await withStore(pool, async (store, client) => itemModal(store, { list: await currentName(client) })));
     if (action === "item") {
         const hit = await findTodo(pool, body.data.values?.[0]);
@@ -90,6 +90,14 @@ async function board(pool, body, action, arg) {
         const card = itemCard(hit.list, hit.todo);
         if (card.rest.length) background(followUps(body, card.rest), "discord/card");
         return json(reply(card.first));
+    }
+    if (action === "done") {
+        const hit = await findTodo(pool, arg);
+        if (hit && !hit.todo.done) {
+            const r = await applyOp(pool, opId, "complete_todo", { list: hit.list, id: arg });
+            if (r.status === "failed") return json(reply(r.error));
+            waitUntil(settle(pool));
+        }
     }
     const pick = body.data.values?.[0];
     const offset = action === "more" ? Number(arg) || 0 : 0;

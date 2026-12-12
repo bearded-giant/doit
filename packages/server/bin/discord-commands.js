@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-// registers /doit and Save to doit: DISCORD_APP_ID and DISCORD_BOT_TOKEN in the environment
+// registers /doit, /do, and Save to doit: DISCORD_APP_ID and DISCORD_BOT_TOKEN in the environment
 
 import { discordApi, env } from "../lib/discord.js";
 
@@ -46,6 +46,7 @@ export const commands = [
             sub("help", "Every command"),
         ],
     },
+    { type: 1, name: "do", description: "doit in one line: add text, done words, ls list, mv item @list", ...EVERYWHERE, options: [text("line", "Same verbs as /doit; a line with no verb is added", true, { max_length: 1000 })] },
     { type: 3, name: "Save to doit", ...EVERYWHERE },
 ];
 

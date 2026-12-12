@@ -33,6 +33,9 @@ export const usage = () => [
     "",
     "**Lists**",
     "`/doit list add`,  `/doit list rename`,  `/doit list rm`",
+    "",
+    "**One line**",
+    "`/do` takes the same verbs as one line: `/do renew cert !! @auth` adds (a line with no verb adds too), `/do done renew @auth`, `/do mv renew @proj`, `/do note #3 called them`, `/do list add proj`",
 ].join("\n");
 
 export const env = () => ({
@@ -196,6 +199,47 @@ export const currentName = async client => {
     return (await listExists(client, name)) ? name : "daily";
 };
 
+// /do <line>: the CLI's words, mapped onto the same flattened /doit options; missing parts get the help text
+export function commandOfLine(line) {
+    const words = String(line || "").trim().split(/\s+/).filter(Boolean);
+    const [word = "", ...rest] = words;
+    const tail = rest.join(" ");
+    const m = parseMarkers(tail);
+    const need = (cmd, ...keys) => (keys.every(k => cmd[k]) ? cmd : { verb: "help" });
+    switch (word) {
+        case "":
+        case "ls":
+            return { verb: "ls", list: rest[0] };
+        case "lists":
+        case "help":
+            return { verb: word };
+        case "use":
+            return need({ verb: "use", list: rest[0] }, "list");
+        case "find":
+            return need({ verb: "find", query: tail }, "query");
+        case "add":
+        case "new":
+            return need({ verb: "add", text: tail }, "text");
+        case "done":
+        case "start":
+        case "reopen":
+        case "rm":
+            return need({ verb: word, item: m.text, from: m.list }, "item");
+        case "mv":
+            return need({ verb: "mv", item: m.text, list: m.list }, "item", "list");
+        case "note":
+            return need({ verb: "note", item: rest[0], text: rest.slice(1).join(" ") }, "item", "text");
+        case "list": {
+            const [sub, a, b] = rest;
+            if (sub === "add" || sub === "rm") return need({ verb: `list ${sub}`, name: a }, "name");
+            if (sub === "rename") return need({ verb: "list rename", old: a, new: b }, "old", "new");
+            return { verb: "help" };
+        }
+        default:
+            return { verb: "add", text: words.join(" ") };
+    }
+}
+
 // /doit options, flattened: { verb: "add" | "list rename" | ..., text, item, list, ... }
 export function commandOf(data) {
     let opts = data?.options || [];
@@ -253,7 +297,7 @@ export async function runCommand(pool, cmd, { opId, tz }) {
         case "reopen":
         case "rm": {
             const tool = REF_TOOLS[cmd.verb];
-            return withRef(cmd.item, undefined, h => [tool, { list: h.list, id: h.todo.id }, `op:${tool}:${h.todo.id}`], cmd.verb === "rm" ? { confirm: "Delete" } : {});
+            return withRef(cmd.item, cmd.from, h => [tool, { list: h.list, id: h.todo.id }, `op:${tool}:${h.todo.id}`], cmd.verb === "rm" ? { confirm: "Delete" } : {});
         }
         case "mv":
             return withRef(cmd.item, undefined, h => ["move_todo", { from_list: h.list, id: h.todo.id, to_list: cmd.list }, `op:move_todo:${h.todo.id}:${cmd.list}`]);

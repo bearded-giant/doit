@@ -757,12 +757,13 @@ Every request is checked against the public key, and anyone but the owner gets "
 | `/doit done\|start\|reopen\|rm <item>` | Change status or delete (`rm` asks with a button first) |
 | `/doit mv <item> <list>`, `/doit note <item> <text>` | Move, or append a note |
 | `/doit list add\|rename\|rm` | Manage lists |
+| `/do <line>` | The same verbs typed as one line, like the CLI: `/do renew cert !! @auth` adds (a line with no verb adds too), `/do done renew @auth`, `/do mv renew @proj`, `/do note #3 called them` |
 
 The current list starts as `daily`. `ls`, `add`, and `#rank` refs use it when you name no list, and every reply starts with it (`daily › Added ...`), so you always know where you are. If the current list is renamed or deleted, commands fall back to `daily` until you pick another.
 
 An `<item>` you type instead of picking is a `#rank`, an id, or words from its text; several matches come back as buttons, or for `note` as a list to pick from. Items made from Discord are yours (no rank prefix), like the ones you type in Neovim.
 
-The board channel holds one message that mirrors the current list in the same order Neovim uses, 25 items a page. It's edited in place whenever that list changes, from any machine or surface, and posted again if you delete it. Pick another list from its menu to switch (commands follow), pick an item to see all of it privately with Done, Start or Stop, Edit, and Delete buttons (Delete asks first), or hit Add item for a form with title, list, priority, due date, and notes. Changing the list in Edit moves the item. Notes longer than the form's 4,000 characters stay as they are when you save.
+The board channel holds one message that mirrors the current list in the same order Neovim uses, 25 items a page. It's edited in place whenever that list changes, from any machine or surface, and posted again if you delete it. The first 10 rows on each page have their own Done button. Pick another list from its menu to switch (commands follow), pick any item to see all of it privately with Done, Start or Stop, Edit, and Delete buttons (Delete asks first), or hit Add item for a form with title, list, priority, due date, and notes. Changing the list in Edit moves the item. Notes longer than the form's 4,000 characters stay as they are when you save.
 
 Save to doit sits in the Apps menu of any message, in your server or anywhere else you've installed the app. It opens the same form with the message's first line as the title and its text plus a link back to it as notes, aimed at `daily`.
 
