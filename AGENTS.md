@@ -2,7 +2,7 @@
 
 doit is one repo with several surfaces over the same lists: the Neovim plugin (`lua/`), the tmux add-on (`tmux/`), and the Node packages under `packages/` (npm workspaces). `packages/core` holds the tool handlers every surface writes through, `packages/daemon` is `doitd` (the one writer per machine, plus sync), `packages/cli` is the `doit` command and the MCP bridge, `packages/server` is the hosted authority (Vercel functions over Postgres, Discord interactions route, remote MCP at `/api/mcp`), and `packages/vault-export` mirrors lists into an Obsidian vault.
 
-The browser app lives in its own repo, `bearded-giant/doit-web`. It calls doit-server's `/api/sync/changes` and `/api/ops` with the MCP tool names and args, and ports the board sort from `packages/server/lib/board.js`, so renaming or reshaping a tool, the ops or changes payload, or that sort needs the same change there.
+The browser app lives in its own repo, `bearded-giant/doit-web`. It calls doit-server's `/api/sync/changes` and `/api/ops` with the MCP tool names and args, and carries copies of the board sort from `packages/server/lib/board.js` and `fuzzyScore` from `packages/core/todo-text.js`, so renaming or reshaping a tool, the ops or changes payload, that sort, or that scorer needs the same change there.
 
 ## Build and test
 
