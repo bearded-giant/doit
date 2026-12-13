@@ -51,14 +51,14 @@ export function uuidv7(ts = Date.now()) {
 }
 
 // a pid alone can be reused after a crash; the start time tells the old holder from a new process
-export function procStart(pid) {
+export function procStart(pid, tz = "UTC") {
     try {
         process.kill(pid, 0);
     } catch {
         return null;
     }
     try {
-        return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] }).trim() || "alive";
+        return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, LC_ALL: "C", ...(tz ? { TZ: tz } : {}) } }).trim() || "alive";
     } catch {
         return "alive";
     }
@@ -76,7 +76,8 @@ export function readLock(lockPath) {
 export function lockHolder(lockPath) {
     const lock = readLock(lockPath);
     if (!lock) return null;
-    return procStart(lock.pid) === lock.start ? lock : null;
+    // locks written before starts were pinned to UTC carry the writer's local time
+    return [procStart(lock.pid), procStart(lock.pid, null)].includes(lock.start) ? lock : null;
 }
 
 const sleepSync = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
