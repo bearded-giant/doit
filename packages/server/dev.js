@@ -12,6 +12,8 @@ import health from "./api/health.js";
 import prune from "./api/cron/prune.js";
 import digest from "./api/cron/digest.js";
 import * as discordInteractions from "./api/discord/interactions.js";
+import notionCron from "./api/cron/notion.js";
+import * as notionWebhook from "./api/notion/webhook.js";
 
 // a function is a (req, res) handler; a module is a web handler with method exports
 const ROUTES = {
@@ -23,13 +25,15 @@ const ROUTES = {
     "/api/cron/prune": prune,
     "/api/cron/digest": digest,
     "/api/discord/interactions": discordInteractions,
+    "/api/cron/notion": notionCron,
+    "/api/notion/webhook": notionWebhook,
 };
 
 async function webHandler(mod, req, res, raw) {
     const fn = mod[req.method];
     if (!fn) return res.status(405).json({ error: `use ${Object.keys(mod).join(", ")}` });
     const headers = new Headers();
-    for (const [k, v] of Object.entries(req.headers)) if (/^(content-type|accept|authorization|mcp-|x-signature-)/.test(k)) headers.set(k, String(v));
+    for (const [k, v] of Object.entries(req.headers)) if (/^(content-type|accept|authorization|mcp-|x-signature-|x-notion-)/.test(k)) headers.set(k, String(v));
     const request = new Request(`http://localhost${req.url}`, { method: req.method, headers, body: ["GET", "HEAD"].includes(req.method) ? undefined : raw });
     const response = await fn(request);
     res.statusCode = response.status;

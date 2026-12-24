@@ -1,6 +1,6 @@
 # Working in this repo
 
-doit is one repo with several surfaces over the same lists: the Neovim plugin (`lua/`), the tmux add-on (`tmux/`), and the Node packages under `packages/` (npm workspaces). `packages/core` holds the tool handlers every surface writes through, `packages/daemon` is `doitd` (the one writer per machine, plus sync), `packages/cli` is the `doit` command and the MCP bridge, `packages/server` is the hosted authority (Vercel functions over Postgres, Discord interactions route, remote MCP at `/api/mcp`), and `packages/vault-export` mirrors lists into an Obsidian vault.
+doit is one repo with several surfaces over the same lists: the Neovim plugin (`lua/`), the tmux add-on (`tmux/`), and the Node packages under `packages/` (npm workspaces). `packages/core` holds the tool handlers every surface writes through, `packages/daemon` is `doitd` (the one writer per machine, plus sync), `packages/cli` is the `doit` command and the MCP bridge, `packages/server` is the hosted authority (Vercel functions over Postgres, Discord interactions route, remote MCP at `/api/mcp`, Notion mirror in `lib/mirror.js`), and `packages/vault-export` mirrors lists into an Obsidian vault.
 
 The browser app lives in its own repo, `bearded-giant/doit-web`. It calls doit-server's `/api/sync/changes` and `/api/ops` with the MCP tool names and args, and carries copies of the board sort from `packages/server/lib/board.js` and `fuzzyScore` from `packages/core/todo-text.js`, so renaming or reshaping a tool, the ops or changes payload, that sort, or that scorer needs the same change there.
 
@@ -14,6 +14,8 @@ The browser app lives in its own repo, `bearded-giant/doit-web`. It calls doit-s
 | One nvim spec | `nvim --headless -c "lua require('plenary.test_harness').test_directory('tests/modules/todos/sorting_spec.lua')" -c "qa!"` |
 | tmux add-on | `tests/tmux/run-tests.sh [test_x.sh]` (starts its own `doitd`) |
 | Help docs | `make check-docs` (duplicate tags and dangling references) |
+
+`packages/server/secret-samples.json` is the same file as `hooks/secret-samples.json` in `claude-code-config`; change a credential pattern or a sample in both.
 
 Every change runs the suite of the surface it touches before it lands. Writes to list files go through the tools in `packages/core/tools.js`; no surface edits the JSON directly, and `tests/tmux/test_no_direct_writes.sh` guards the tmux scripts.
 

@@ -5,7 +5,7 @@
 const TEXT_SHAPE =
     /^(?<claude>claude:\s*)?(?:\[(?<type>[^\][]+)\]\s*)?(?:(?<rank>\d+)(?<suffix>[a-z]*)\.\s+)?(?<body>[\s\S]*)$/i;
 
-const DEP_SUFFIX = /\s*\(dep on [^)]*\)\s*$/i;
+export const DEP_SUFFIX = /\s*\(dep on [^)]*\)\s*$/i;
 
 // Tags live inline in the todo text, not in a schema field — same contract as
 // the nvim and tmux surfaces. Matching is exact-token, so #labels never matches

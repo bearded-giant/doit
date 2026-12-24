@@ -598,12 +598,13 @@ Lists:
 |------|-------------|
 | `list_lists` | Show all lists, which one is active, which tmux windows link each, and whose each is (`[mine]` or `[claude]`). `source` narrows it to `mine` or `claude` |
 | `set_list_source` | Mark a list as yours (`user`) or Claude's (`mcp`). See [List Source](#list-source) |
+| `set_list_mirror` | Show a list in Notion or take it out. See [Notion](#notion) |
 | `set_source_filter` | Set the shared view filter (`mine`, `claude`, `all`) the tmux and nvim list views follow |
 | `switch_list` | Change the active list. Inside tmux it links the current window and updates the global pointer; `scope` narrows the write to `window` (or its older name `session`) or `global` |
-| `create_list` | Create a new empty list. It links nothing; `switch_list` does that |
+| `create_list` | Create a new empty list, with `mirror: true` to show it in Notion from the start. It links nothing; `switch_list` does that |
 | `rename_list` | Rename a list. Switch away from it first |
 | `merge_list` | Move every item and list note from one list into another, for folding an old feature list into its repo list. Moved items get fresh ranks with their deps remapped, owed twins and tmux window links follow, and `worktree` / `feature` get stamped on items that have none. The source is left empty for you to delete |
-| `delete_list` | Delete a list. Switch away from it first. The file moves to `deleted/<list>-<epoch>.json` in the data dir, and owed twins on other lists stay, unlinked |
+| `delete_list` | Delete a list. Switch away from it first. The file moves to `deleted/<list>-<epoch>.json` in the data dir, and owed twins on other lists are deleted with it |
 
 ### Item Text Convention
 
@@ -730,7 +731,7 @@ DATABASE_URL='postgres://...' node packages/server/bin/token.js scope assistant 
 DATABASE_URL='postgres://...' node packages/server/bin/token.js revoke assistant
 ```
 
-A new token is `full`: every list and every tool, deletes included. An `rw` token reads and edits items but can't delete items or notes, clear or dedupe a list, or rename, merge, or delete lists; those tools don't show up in its MCP tool list, `/api/ops` refuses them, and `/api/sync/import` turns it away. Re-minting a token keeps its scope. Changes made through either kind count as model changes, so they show in the Discord feed alongside Claude's.
+A new token is `full`: every list and every tool, deletes included. An `rw` token reads and edits items but can't delete items or notes, clear or dedupe a list, rename, merge, or delete lists, or turn a list's Notion mirror on or off; those tools don't show up in its MCP tool list, `/api/ops` refuses them, and `/api/sync/import` turns it away. Re-minting a token keeps its scope. Changes made through either kind count as model changes, so they show in the Discord feed alongside Claude's.
 
 ### Discord
 
@@ -768,6 +769,22 @@ The board channel holds one message that mirrors the current list in the same or
 Save to doit sits in the Apps menu of any message, in your server or anywhere else you've installed the app. It opens the same form with the message's first line as the title and its text plus a link back to it as notes, aimed at `daily`.
 
 Claude's changes land in the feed channel: one message per machine and list per minute, edited as more changes come in, one line per item. Each item Claude says you owe gets its own message with Done, Start, and Notes buttons, and that message follows the item when you finish it anywhere else. On weekday mornings the app DMs you what's pending on `daily`.
+
+### Notion
+
+The server can keep lists in Notion too, as rows you edit like any other database. `daily` is always there; any other list joins with `set_list_mirror` (or `create_list` with `mirror: true`), or when you add it as a row in Notion. Open items show, plus the ones finished in the last week.
+
+It works both ways. Tick an item off, rename it, set a priority or a date, rewrite its text, move it to another list, add a row or trash one, and the matching doit tool runs, so the change shows up in Neovim, tmux, and Discord like any other. Trash more than five rows at once and doit deletes none of them; it says so in the Discord feed and waits for you to sort it out. Trashing a list's row only stops mirroring that list.
+
+Some things never leave doit: items typed `sec` or `security`, everything on a list named `security-tickets`, and any item whose text looks like it holds a credential. Their rows carry a title and a link, nothing else.
+
+1. In Notion, make a page to hold the two databases. `Lists` needs Name (title), Mirror (checkbox), Open count (number), and doit id (text). `Items` needs Title (title), List (relation to `Lists`), Type (select), Status (status: Open, In progress, Done), Priority (select: Critical, Urgent, Important), Due (date), and doit id (text).
+2. Create an internal connection at `https://www.notion.so/profile/integrations` that can read, insert, and update content, and share that one page with it.
+3. Run `DATABASE_URL='postgres://...' node packages/server/bin/token.js list` once; it adds the table the mirror needs.
+4. On the Vercel project, set `NOTION_TOKEN`, `NOTION_LISTS` and `NOTION_ITEMS` (the two data source ids), and `DOIT_WEB_URL` if you run the web app, then deploy. The first pass fills both databases.
+5. Add a webhook subscription to the connection with the URL `https://<your-host>/api/notion/webhook` and the page events (created, properties updated, content updated, moved, deleted, undeleted). Notion posts a token to that URL. Read it with `select value from settings where key = 'notion_webhook_pending'`, paste it into Notion, set it as `NOTION_WEBHOOK_SECRET`, and deploy again.
+
+The webhook only says that something changed; the server then compares both sides itself. A scheduled pass every 10 minutes does the same, so an edit Notion never announced still arrives. Italics, colors, and underline don't survive in an item's text, and a row whose text holds an image or a table keeps it: doit reads the words but stops rewriting that text.
 
 ## Obsidian Vault Export
 

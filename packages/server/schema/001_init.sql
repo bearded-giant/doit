@@ -62,3 +62,13 @@ alter table tokens add column if not exists scope text not null default 'full' c
 create index if not exists lists_change_seq on lists (change_seq);
 create index if not exists notes_change_seq on notes (change_seq);
 create index if not exists events_at on events (at);
+
+-- one row per Notion page the mirror keeps; seen is the last state doit and Notion agreed on
+create table if not exists notion_rows (
+  page_id uuid primary key,
+  kind text not null check (kind in ('list', 'item')),
+  doit_id text not null,
+  seen jsonb not null,
+  edited text,
+  unique (kind, doit_id)
+);

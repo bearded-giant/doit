@@ -2,6 +2,7 @@ import { OWED_LIST, PRIORITY_LABELS } from "@doit/core/tools.js";
 import { button, clip, discordApi, env, esc, rows } from "./discord.js";
 import { publishBoard, title } from "./board.js";
 import { logError } from "./http.js";
+import { runMirror } from "./mirror.js";
 import { getSetting, setSetting } from "./settings.js";
 
 const WINDOW_MS = 60000;
@@ -112,12 +113,21 @@ export async function runFeed(pool) {
     }
 }
 
-// after any applied op: the feed, then the board when its list changed
-export async function settle(pool, lists = []) {
+async function announce(pool, lists) {
     try {
         const r = await runFeed(pool);
         await publishBoard(pool, { changed: [...lists.filter(Boolean), ...r.lists] });
     } catch (err) {
         logError("feed", err);
+    }
+}
+
+// after any applied op: the feed, the board when its list changed, then Notion, whose own edits announce like any other
+export async function settle(pool, lists = [], { notion = false } = {}) {
+    await announce(pool, lists);
+    try {
+        if (await runMirror(pool, { force: notion })) await announce(pool, []);
+    } catch (err) {
+        logError("notion", err);
     }
 }

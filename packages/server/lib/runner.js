@@ -8,7 +8,7 @@ import { loadPgStore } from "./pgStore.js";
 const LOCK = "select pg_advisory_xact_lock(4242)";
 
 // an "rw" token reads and edits items but cannot delete them or restructure lists
-export const RW_DENIED = new Set(["delete_todo", "delete_note", "delete_list", "clear_done", "dedupe_todos", "merge_list", "rename_list"]);
+export const RW_DENIED = new Set(["delete_todo", "delete_note", "delete_list", "clear_done", "dedupe_todos", "merge_list", "rename_list", "set_list_mirror"]);
 
 // a remapped rank rewrites the rest of the batch here, the same way doitd rewrites its outbox
 export async function applyOps(pool, ops, { host, scope = "full" }) {
@@ -66,7 +66,8 @@ async function applyOne(pool, op, host) {
         return out;
     } catch (err) {
         await client.query("rollback").catch(() => {});
-        return { op_id: op.op_id, status: "failed", error: err.message };
+        // the database failed, not the op; lib/mirror.js tries these again
+        return { op_id: op.op_id, status: "failed", error: err.message, retry: true };
     } finally {
         client.release();
     }
