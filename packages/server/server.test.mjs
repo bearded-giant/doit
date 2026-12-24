@@ -7,7 +7,7 @@ import pg from "pg";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { authenticate, hashToken, mintToken, revokeToken, setScope } from "./lib/auth.js";
-import { migrate } from "./lib/db.js";
+import { getPool, migrate } from "./lib/db.js";
 import { applyOps, changesSince, importDocs } from "./lib/runner.js";
 import { createServer } from "./dev.js";
 
@@ -271,5 +271,6 @@ await reset();
     server.close();
 }
 
+await (await getPool()).end();
 await pool.end();
 console.log("server: ok");

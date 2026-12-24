@@ -9,7 +9,7 @@ import path from "node:path";
 import pg from "pg";
 import { noView } from "@doit/core/view.js";
 import { mintToken, revokeToken } from "../server/lib/auth.js";
-import { migrate } from "../server/lib/db.js";
+import { getPool, migrate } from "../server/lib/db.js";
 import { createServer } from "../server/dev.js";
 import { appendLine, applyOp, paths, readJson, readLines, readState } from "./local.js";
 import { clone, createSyncer, importDocs, pull, push, rebase, syncConfig } from "./sync.js";
@@ -257,6 +257,7 @@ seed(laptop, "proj", [{ id: "p1", text: "first", done: false, in_progress: false
 }
 
 server.close();
+await (await getPool()).end();
 await pool.end();
 fs.rmSync(laptop.data, { recursive: true, force: true });
 fs.rmSync(laptop.state, { recursive: true, force: true });

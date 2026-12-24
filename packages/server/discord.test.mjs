@@ -133,7 +133,7 @@ try {
     await pool.end();
     process.exit(0);
 }
-const { migrate } = await import("./lib/db.js");
+const { getPool, migrate } = await import("./lib/db.js");
 const { createServer } = await import("./dev.js");
 const { mintToken } = await import("./lib/auth.js");
 {
@@ -752,5 +752,6 @@ const boardId = async () => (await one("select value from settings where key = '
 
 server.close();
 fakeDiscord.close();
+await (await getPool()).end();
 await pool.end();
 console.log("discord: ok");
