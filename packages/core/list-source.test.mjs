@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMirrored } from "./tools.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "doit-mcp-"));
@@ -124,6 +125,20 @@ r = await call("rename_list", { old_name: "proj", new_name: "../escape" });
 assert.ok(r.isError, "rename_list refuses a path as the new name");
 r = await call("create_list", { name: "ok_name-1.x" });
 assert.ok(!r.isError, "word chars, dots and dashes pass");
+
+// the Notion mirror flag: opt-in, daily always on, other metadata kept
+r = await call("set_list_mirror", { name: "proj", mirror: true });
+assert.match(r.text, /now mirrored/);
+assert.equal(readList("proj")._metadata.mirror, true);
+assert.equal(readList("proj")._metadata.source, "user", "source survives");
+await call("set_list_mirror", { name: "proj", mirror: false });
+assert.ok(!("mirror" in readList("proj")._metadata), "off removes the flag");
+assert.ok((await call("set_list_mirror", { name: "daily", mirror: false })).isError, "daily cannot leave");
+assert.ok(!(await call("set_list_mirror", { name: "daily", mirror: true })).isError);
+assert.ok((await call("set_list_mirror", { name: "nope", mirror: true })).isError, "missing list errors");
+await call("create_list", { name: "born-on", mirror: true });
+assert.equal(readList("born-on")._metadata.mirror, true);
+assert.ok(isMirrored("daily", null) && isMirrored("x", { _metadata: { mirror: true } }) && !isMirrored("x", { _metadata: {} }));
 
 server.kill();
 fs.rmSync(dataDir, { recursive: true, force: true });

@@ -73,6 +73,11 @@ export function isMineList(name, data) {
     return name === "daily" || data?._metadata?.source === "user";
 }
 
+// lists shown in Notion; the server's lib/mirror.js is the one reader
+export function isMirrored(name, data) {
+    return name === OWED_LIST || data?._metadata?.mirror === true;
+}
+
 const SOURCE_FILTERS = ["all", "mine", "claude"];
 
 const text = s => ({ content: [{ type: "text", text: s }] });
@@ -1500,6 +1505,26 @@ export const TOOLS = [
         },
     },
     {
+        name: "set_list_mirror",
+        description: "Turn a list's Notion mirror on or off. On: its open items show as rows in the user's Notion, edits there come back as edits here. Off: its rows leave Notion, no item changes. 'daily' is always mirrored. Does nothing visible until the server has a Notion connection. Call only when the user asks.",
+        schema: {
+            name: z.string().describe("List name"),
+            mirror: z.boolean().describe("true shows the list in Notion, false takes it out"),
+        },
+        async handler(ctx, { name, mirror }) {
+            const { data } = openList(ctx, name, null);
+            if (name === OWED_LIST) {
+                if (!mirror) throw new Error(`"${OWED_LIST}" is always mirrored.`);
+                return text(`List "${name}" is mirrored to Notion`);
+            }
+            data._metadata = { ...(data._metadata || {}) };
+            if (mirror) data._metadata.mirror = true;
+            else delete data._metadata.mirror;
+            save(ctx, name, data);
+            return text(`List "${name}" is ${mirror ? "now" : "no longer"} mirrored to Notion`);
+        },
+    },
+    {
         name: "set_source_filter",
         description: "Set the user's list view filter shared by the tmux board, tmux pickers, and nvim: 'mine', 'claude', or 'all'. Changes only what those views show; never what any tool here can read or write. Call only when the user asks.",
         schema: {
@@ -1551,12 +1576,14 @@ export const TOOLS = [
         schema: {
             name: listNameSchema.describe("List name (used as filename, no spaces — use hyphens, max 24 chars)"),
             source: z.enum(["user", "mcp"]).optional().describe("Whose list it is: 'user' shows it as mine in the views. Omit for Claude's (the default)."),
+            mirror: z.boolean().optional().describe("true also shows the list in the user's Notion (see set_list_mirror). Only when the user asks."),
         },
-        async handler(ctx, { name, source }) {
+        async handler(ctx, { name, source, mirror }) {
             if (ctx.store.getList(name)) throw new Error(`List "${name}" already exists.`);
             const now = ctx.clock.now();
             const _metadata = { created_at: now, updated_at: now };
             if (source) _metadata.source = source;
+            if (mirror) _metadata.mirror = true;
             ctx.store.putList(name, { todos: [], _metadata });
             return text(`Created list "${name}" at ${ctx.store.pathOf(name)}`);
         },
