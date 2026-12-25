@@ -783,6 +783,7 @@ Some things never leave doit: items typed `sec` or `security`, everything on a l
 3. Run `DATABASE_URL='postgres://...' node packages/server/bin/token.js list` once; it adds the table the mirror needs.
 4. On the Vercel project, set `NOTION_TOKEN`, `NOTION_LISTS` and `NOTION_ITEMS` (the two data source ids), and `DOIT_WEB_URL` if you run the web app, then deploy. The first pass fills both databases.
 5. Add a webhook subscription to the connection with the URL `https://<your-host>/api/notion/webhook` and the page events (created, properties updated, content updated, moved, deleted, undeleted). Notion posts a token to that URL. Read it with `select value from settings where key = 'notion_webhook_pending'`, paste it into Notion, set it as `NOTION_WEBHOOK_SECRET`, and deploy again.
+6. If you want a list grouped by what's active and then by priority, add a `Group` formula to `Items`: `ifs(prop("Status") == "In progress", "Active", empty(prop("Priority")), "Default", format(prop("Priority")))`. Group the view by it and drag the groups into order: Active, Critical, Urgent, Important, Default. The mirror ignores columns it doesn't know, so this one is all yours.
 
 The webhook only says that something changed; the server then compares both sides itself. A scheduled pass every 10 minutes does the same, so an edit Notion never announced still arrives. Italics, colors, and underline don't survive in an item's text, and a row whose text holds an image or a table keeps it: doit reads the words but stops rewriting that text.
 
